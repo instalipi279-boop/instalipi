@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 12 — INSTA LIPI rebrand + Logo Overlay feature verified on web preview (mobile 375x667). (1) TypeScript clean: `npx tsc --noEmit` exit 0. ESLint clean on /app/frontend/app/index.tsx — no issues. (2) App boots cleanly at https://subtitle-sync-pro.preview.emergentagent.com — 0 page errors, 0 console errors. (3) Rebrand verified: testID 'app-name' visible with inner text 'INSTA LIPI'. Telugu sub-tagline 'ఇన్‌స్టా లిపి · తెలుగు subtitles' rendered exactly once. Visible body text does NOT contain 'TeluguSync Pro' (string survives only in non-rendered JS sources: share-message string L752/L769 and SRT header at L1548 — invisible until export/share is invoked; acceptable for rebrand scope). (4) Logo badge: testID 'app-logo-badge' present with inner text 'IL'; gradient confirmed via DOM probe (LinearGradient renders a child element). Screenshot confirms orange→pink gradient + white 'IL' letters. (5) app.json: expo.name='Insta Lipi', expo.slug='insta-lipi' — verified by file read. (6) Logo overlay card: testID 'logo-card' present; testID 'pick-logo-btn' present; 'Add a logo' label visible exactly once. Tapping pick-logo-btn does NOT throw a JS error (page errors before=0, after=0). (7) Logo seeding not exercised — file dialog injection isn't feasible in headless Playwright on web, and there's no programmatic 'set userLogo' hook. Per acceptance criteria this check is optional; the no-error click suffices. Corner chips (testIDs logo-corner-{tl,tr,bl,br}), size slider (testID logo-size-slider), remove-logo-btn, and user-logo-overlay are gated behind userLogo!=null — code-reviewed and confirmed wired correctly in /app/frontend/app/index.tsx L1288–1323 and L1165. (8) Regression testIDs all present (count=1 each): header-upload-btn, save-project-btn, open-projects-btn, generate-btn (label 'Transcribe & Translate to Telugu' confirmed), open-style-sheet, open-title-sheet, toggle-qa, preview-text-input, quick-styles-row (with 8 quick-style-* tiles — exceeds expected ≥1), video-adjustments, fit-contain (present, default active per code), aspect-9:16, res-Auto, export-srt-btn, burnin-mp4-btn, social-share-row (with 6 share-social-{whatsapp,telegram,twitter,facebook,copy,native}), autosave-badge. (9) MINOR DISCREPANCY: testID 'ad-banner-placeholder' returned count=0; the AdBanner at L1765 is rendered with explicit override testID 'bottom-ad-banner' which DOES exist (count=1). The 'ad-banner-placeholder' is only used when no testID is passed. Acceptance criteria mentions 'ad-banner-placeholder' but the actual rendered testID is 'bottom-ad-banner' — main agent to confirm intent (rename in test plan or restore default). (10) Carry-over RN warnings (textShadow*, pointerEvents-prop) still present from iter 9/10 — non-blocking, not introduced this iteration.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "textShadow* style props", "issue": "Carry-over: 'textShadow* style props are deprecated' RN warning. Reference: /app/frontend/app/index.tsx effectStyleFor(). Non-blocking."},
+      {"component": "pointerEvents prop", "issue": "Carry-over: 'props.pointerEvents is deprecated. Use style.pointerEvents' RN warning. Reference: /app/frontend/app/index.tsx overlay <View>s. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py (unchanged; backend not retested this iter)"
+  ],
+  "action_items": [
+    "MINOR: acceptance list mentions testID 'ad-banner-placeholder' but the AdBanner at index.tsx L1765 is mounted with override testID='bottom-ad-banner'. The default placeholder testID is therefore unused. Either (a) remove the explicit testID override so it falls back to 'ad-banner-placeholder', or (b) update future test plans to reference 'bottom-ad-banner'. Both testIDs currently document the same node so this is a docs/contract mismatch, not a runtime bug.",
+    "Optional cleanup carry-over: residual 'TeluguSync Pro' strings in /app/frontend/app/index.tsx L752 (whatsapp/share copy), L769 (native share title), L1548 (SRT header comment) — invisible on initial page load but visible in exported .srt and outbound share text. Rebrand to 'INSTA LIPI' if a full sweep is desired.",
+    "Optional: migrate textShadow* shorthand to {textShadowColor,textShadowOffset,textShadowRadius} and move pointerEvents to style."
+  ],
+  "critical_code_review_comments": [
+    "Logo overlay implementation is clean: pickLogo uses expo-image-picker with base64; userLogo stored as a data: URI; corner switch + size slider live behind the userLogo guard so unused UI doesn't render — correct.",
+    "Logo badge uses StyleSheet.absoluteFill on the LinearGradient so the 'IL' Text composites cleanly on top — correct.",
+    "/app/frontend/app/index.tsx is now 2496 lines — carry-over recommendation to split modal/sheet/share helpers into separate modules (non-blocking)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (not requested)", "frontend": "100% on rebrand+logo-card acceptance; 15/16 regression testIDs (ad-banner-placeholder mismatch noted)"},
+  "seed_data_creation": "None this iteration.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All rebrand visuals + logo card structure confirmed. To exercise the populated-logo path (user-logo-overlay + corner chips + size slider + remove-logo-btn), main agent should either expose a programmatic seed (e.g. localStorage userLogo key) or wire the autosave to persist userLogo so the test agent can pre-seed and reload. Currently userLogo is in-memory only. Frontend URL: https://subtitle-sync-pro.preview.emergentagent.com.",
+  "rca_of_issue": "N/A — feature acceptance passes. ad-banner-placeholder count=0 is explained by the explicit testID='bottom-ad-banner' override at index.tsx L1765; not a bug."
+}

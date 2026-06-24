@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Modal,
   Platform,
@@ -352,6 +353,36 @@ export default function Index() {
 
   // user-editable preview text (replaces hardcoded sample)
   const [previewText, setPreviewText] = useState("");
+
+  // user-uploadable logo (data URI) + position
+  const [userLogo, setUserLogo] = useState<string | null>(null);
+  const [logoCorner, setLogoCorner] = useState<"tl" | "tr" | "bl" | "br">("tr");
+  const [logoSize, setLogoSize] = useState(60);
+
+  const pickLogo = useCallback(async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setGenError("Permission required to pick a logo image");
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        base64: true,
+        quality: 0.8,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0];
+      if (asset.base64) {
+        setUserLogo(`data:image/png;base64,${asset.base64}`);
+      } else if (asset.uri) {
+        setUserLogo(asset.uri);
+      }
+    } catch (e: any) {
+      setGenError(`Logo pick failed: ${e?.message || e}`);
+    }
+  }, []);
 
   // Initialize AdMob once on mount and create an interstitial we can show after generation
   const interstitialRef = React.useRef<ReturnType<typeof createInterstitial> | null>(null);
@@ -832,13 +863,19 @@ export default function Index() {
   return (
     <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
       <View style={styles.header} testID="app-header">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View style={styles.logoBadge}>
-            <MaterialCommunityIcons name="closed-caption-outline" size={18} color={T.brand} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={styles.logoBadge} testID="app-logo-badge">
+            <LinearGradient
+              colors={["#FF4500", "#EC4899"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Text style={styles.logoLetter}>IL</Text>
           </View>
           <View>
-            <Text style={styles.headerTitle}>TeluguSync Pro</Text>
-            <Text style={styles.headerSub}>తెలుగు subtitle studio</Text>
+            <Text style={styles.headerTitle} testID="app-name">INSTA LIPI</Text>
+            <Text style={styles.headerSub}>ఇన్‌స్టా లిపి · తెలుగు subtitles</Text>
           </View>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1108,6 +1145,26 @@ export default function Index() {
               </View>
             </View>
           )}
+          {/* User logo overlay */}
+          {userLogo && (
+            <Image
+              source={{ uri: userLogo }}
+              style={[
+                {
+                  position: "absolute",
+                  width: logoSize,
+                  height: logoSize,
+                  resizeMode: "contain",
+                  opacity: 0.95,
+                },
+                logoCorner === "tl" && { top: 8, left: 8 },
+                logoCorner === "tr" && { top: 8, right: 8 },
+                logoCorner === "bl" && { bottom: 8, left: 8 },
+                logoCorner === "br" && { bottom: 8, right: 8 },
+              ]}
+              testID="user-logo-overlay"
+            />
+          )}
         </View>
 
         {/* Playback controls */}
@@ -1194,6 +1251,77 @@ export default function Index() {
             )}
           </View>
         )}
+
+        {/* Logo overlay card */}
+        <Text style={styles.sectionLabel}>Logo overlay</Text>
+        <View style={styles.logoCard} testID="logo-card">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Pressable
+              onPress={pickLogo}
+              style={styles.logoPickBtn}
+              testID="pick-logo-btn"
+            >
+              {userLogo ? (
+                <Image source={{ uri: userLogo }} style={{ width: 48, height: 48, borderRadius: 6 }} resizeMode="contain" />
+              ) : (
+                <Ionicons name="image-outline" size={24} color={T.mute} />
+              )}
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.logoCardTitle}>
+                {userLogo ? "Logo applied" : "Add a logo"}
+              </Text>
+              <Text style={styles.logoCardSub}>
+                {userLogo ? "Tap the image to replace" : "Brand your video with your own watermark"}
+              </Text>
+            </View>
+            {userLogo && (
+              <Pressable
+                onPress={() => setUserLogo(null)}
+                style={styles.iconBtn}
+                testID="remove-logo-btn"
+              >
+                <Ionicons name="trash-outline" size={14} color={T.err} />
+              </Pressable>
+            )}
+          </View>
+          {userLogo && (
+            <>
+              <View style={{ flexDirection: "row", gap: 6, marginTop: 12 }}>
+                {([
+                  { id: "tl", label: "Top-L" },
+                  { id: "tr", label: "Top-R" },
+                  { id: "bl", label: "Bot-L" },
+                  { id: "br", label: "Bot-R" },
+                ] as const).map((c) => (
+                  <Pressable
+                    key={c.id}
+                    onPress={() => setLogoCorner(c.id)}
+                    style={[styles.fitChip, logoCorner === c.id && styles.fitChipActive]}
+                    testID={`logo-corner-${c.id}`}
+                  >
+                    <Text style={[styles.fitChipText, logoCorner === c.id && { color: "#fff" }]}>{c.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8 }}>
+                <Text style={[styles.muted, { width: 80 }]}>Size {logoSize}</Text>
+                <Slider
+                  style={{ flex: 1 }}
+                  minimumValue={32}
+                  maximumValue={120}
+                  step={2}
+                  value={logoSize}
+                  onValueChange={setLogoSize}
+                  minimumTrackTintColor={T.brand}
+                  maximumTrackTintColor={T.surf2}
+                  thumbTintColor={T.brand}
+                  testID="logo-size-slider"
+                />
+              </View>
+            </>
+          )}
+        </View>
 
         {/* Quick Styles strip */}
         <Text style={styles.sectionLabel}>Quick Styles</Text>
@@ -2117,9 +2245,10 @@ const styles = StyleSheet.create({
     borderBottomColor: T.border,
   },
   logoBadge: {
-    width: 34, height: 34, borderRadius: 8, backgroundColor: "#33160A",
+    width: 38, height: 38, borderRadius: 10, overflow: "hidden",
     alignItems: "center", justifyContent: "center",
   },
+  logoLetter: { color: "#fff", fontWeight: "900", fontSize: 15, letterSpacing: 1 },
   headerTitle: { color: T.text, fontSize: 16, fontWeight: "800", letterSpacing: 0.3 },
   headerSub: { color: T.mute, fontSize: 11 },
   headerCta: {
@@ -2321,6 +2450,17 @@ const styles = StyleSheet.create({
     marginHorizontal: 12, padding: 12, borderRadius: 12,
     backgroundColor: T.surf, borderWidth: 1, borderColor: T.border,
   },
+
+  logoCard: {
+    marginHorizontal: 12, padding: 12, borderRadius: 12,
+    backgroundColor: T.surf, borderWidth: 1, borderColor: T.border,
+  },
+  logoPickBtn: {
+    width: 56, height: 56, borderRadius: 10, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center", overflow: "hidden",
+  },
+  logoCardTitle: { color: T.text, fontSize: 13, fontWeight: "800" },
+  logoCardSub: { color: T.mute, fontSize: 11, marginTop: 2 },
   fitChip: {
     paddingHorizontal: 10, height: 28, borderRadius: 999, backgroundColor: T.surf2,
     borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center",
