@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -577,14 +578,21 @@ export default function Index() {
           const a = document.createElement("a");
           a.href = url;
           a.download = name;
+          a.rel = "noopener";
+          a.style.display = "none";
+          document.body.appendChild(a);
           a.click();
-          URL.revokeObjectURL(url);
+          // Delay revoke so browsers like Safari actually complete the download
+          setTimeout(() => {
+            URL.revokeObjectURL(url);
+            try { document.body.removeChild(a); } catch { /* ignore */ }
+          }, 1500);
           return;
         }
         const path = `${FileSystem.cacheDirectory}${name}`;
         await FileSystem.writeAsStringAsync(path, content);
         if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(path, { mimeType: mime });
+          await Sharing.shareAsync(path, { mimeType: mime, dialogTitle: name });
         }
       } catch (e: any) {
         setGenError(`Export failed: ${e?.message || e}`);
@@ -594,6 +602,7 @@ export default function Index() {
   );
 
   const [burning, setBurning] = useState(false);
+  const [lastBurnUrl, setLastBurnUrl] = useState<string | null>(null);
 
   const burnIn = useCallback(async () => {
     if (!videoId) {
@@ -625,11 +634,20 @@ export default function Index() {
       }
       const data = await r.json();
       const full = `${process.env.EXPO_PUBLIC_BACKEND_URL}${data.download_url}`;
+      setLastBurnUrl(full);
       if (Platform.OS === "web") {
         const a = document.createElement("a");
         a.href = full;
         a.download = "subtitled.mp4";
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.style.display = "none";
+        document.body.appendChild(a);
         a.click();
+        setTimeout(() => { try { document.body.removeChild(a); } catch { /* ignore */ } }, 1500);
+      } else {
+        // Native: open in browser to trigger download / preview
+        try { await Linking.openURL(full); } catch { /* ignore */ }
       }
     } catch (e: any) {
       setGenError(`Burn-in failed: ${e?.message || e}`);
@@ -697,6 +715,54 @@ export default function Index() {
   }, [params.projectId]);
 
   const qa = useMemo(() => buildQA(cues), [cues]);
+
+  const shareTo = useCallback(async (platform: string) => {
+    const url = lastBurnUrl || "";
+    const txt = "Check out this Telugu-subtitled video I made with TeluguSync Pro!";
+    const enc = encodeURIComponent;
+    if (!url && platform !== "native") {
+      setGenError("Burn-in MP4 first to share the video link.");
+      return;
+    }
+    try {
+      if (platform === "copy") {
+        if (Platform.OS === "web" && navigator?.clipboard) {
+          await navigator.clipboard.writeText(url);
+        }
+        setGenError(null);
+        return;
+      }
+      if (platform === "native") {
+        if (Platform.OS === "web") {
+          if ((navigator as any).share) {
+            await (navigator as any).share({ title: "TeluguSync Pro", text: txt, url });
+          } else if (navigator?.clipboard) {
+            await navigator.clipboard.writeText(url);
+          }
+        } else {
+          if (await Sharing.isAvailableAsync()) {
+            await Sharing.shareAsync(url);
+          }
+        }
+        return;
+      }
+      const targets: Record<string, string> = {
+        whatsapp: `https://api.whatsapp.com/send?text=${enc(`${txt} ${url}`)}`,
+        telegram: `https://t.me/share/url?url=${enc(url)}&text=${enc(txt)}`,
+        twitter: `https://twitter.com/intent/tweet?text=${enc(txt)}&url=${enc(url)}`,
+        facebook: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}`,
+      };
+      const dest = targets[platform];
+      if (!dest) return;
+      if (Platform.OS === "web") {
+        window.open(dest, "_blank", "noopener");
+      } else {
+        await Linking.openURL(dest);
+      }
+    } catch (e: any) {
+      setGenError(`Share failed: ${e?.message || e}`);
+    }
+  }, [lastBurnUrl]);
 
   const aspectRatio = useMemo(() => {
     if (aspect === "free") return null;
@@ -1536,6 +1602,37 @@ export default function Index() {
           ))}
         </View>
 
+        {/* Social Share Row */}
+        <Text style={styles.sectionLabel}>Share to social</Text>
+        <View style={styles.socialRow} testID="social-share-row">
+          {([
+            { id: "whatsapp", icon: "logo-whatsapp", color: "#25D366", label: "WhatsApp" },
+            { id: "telegram", icon: "paper-plane", color: "#229ED9", label: "Telegram" },
+            { id: "twitter", icon: "logo-twitter", color: "#1DA1F2", label: "Twitter / X" },
+            { id: "facebook", icon: "logo-facebook", color: "#1877F2", label: "Facebook" },
+            { id: "copy", icon: "copy-outline", color: "#A855F7", label: "Copy link" },
+            { id: "native", icon: "share-outline", color: T.brand, label: "More" },
+          ] as const).map((s) => (
+            <Pressable
+              key={s.id}
+              onPress={() => shareTo(s.id)}
+              style={[styles.socialBtn, !lastBurnUrl && { opacity: 0.55 }]}
+              testID={`share-social-${s.id}`}
+            >
+              <Ionicons name={s.icon as any} size={20} color={s.color} />
+              <Text style={styles.socialLabel} numberOfLines={1}>{s.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {!lastBurnUrl ? (
+          <Text style={styles.socialHint}>Burn-in MP4 first to share the subtitled video link.</Text>
+        ) : (
+          <View style={styles.shareUrlRow}>
+            <Text style={styles.shareUrlLabel}>Link ready:</Text>
+            <Text style={styles.shareUrl} numberOfLines={1} selectable testID="last-burn-url">{lastBurnUrl}</Text>
+          </View>
+        )}
+
         {/* AdMob banner (placeholder on web/Expo Go, real ad in dev/prod builds) */}
         <AdBanner testID="bottom-ad-banner" />
       </ScrollView>
@@ -2164,6 +2261,23 @@ const styles = StyleSheet.create({
   },
   shareText: { color: T.text, fontSize: 11, fontWeight: "700", marginTop: 4 },
   shareSub: { color: T.mute, fontSize: 9 },
+
+  socialRow: {
+    flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 8,
+  },
+  socialBtn: {
+    width: "31%", minHeight: 60, borderRadius: 10, backgroundColor: T.surf,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center", padding: 8, gap: 4,
+  },
+  socialLabel: { color: T.text, fontSize: 10, fontWeight: "700" },
+  socialHint: { color: T.mute, fontSize: 11, paddingHorizontal: 16, marginTop: 8, fontStyle: "italic" },
+
+  shareUrlRow: {
+    marginHorizontal: 12, marginTop: 8, padding: 8, borderRadius: 8,
+    backgroundColor: T.surf2, borderWidth: 1, borderColor: T.success,
+  },
+  shareUrlLabel: { color: T.success, fontSize: 10, fontWeight: "800", marginBottom: 2 },
+  shareUrl: { color: T.text, fontSize: 11 },
 
   modalBg: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" },
   modalCard: {

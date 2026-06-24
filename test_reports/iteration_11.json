@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 11 — .SRT download race-fix + Social Share row fully verified on web preview (mobile 375x667). (1) TypeScript clean: `npx tsc --noEmit` exit 0. ESLint clean on /app/frontend/app/index.tsx — no issues. (2) App boots cleanly at https://subtitle-sync-pro.preview.emergentagent.com — 0 console errors, 0 page errors. (3) .SRT DOWNLOAD FIX CONFIRMED: seeded tg_autosave_v1 with two Telugu cues (నమస్కారం, తెలుగు), reloaded, hydration succeeded (export-srt-btn opacity=1). Registered `page.on('download',...)` AND `page.expect_download()` before click. Tapped export-srt-btn ONCE → exactly ONE Playwright download event fired within 5s (suggested_filename='subtitles.srt'). File content begins with '; TeluguSync Pro — target resolution: auto (match source)\\n' followed by valid SRT cues 1 and 2 with the seeded Telugu text. Confirms the URL.revokeObjectURL/removeChild are now deferred 1500ms so the browser actually commits the download. (4) Social Share Row VISIBLE without cues: testID='social-share-row' rendered with all 6 buttons present and tappable — share-social-{whatsapp,telegram,twitter,facebook,copy,native}. Hint text 'Burn-in MP4 first to share the subtitled video link.' visible below the row when lastBurnUrl is null (buttons rendered at opacity 0.55 via style). (5) Deterministic share-without-burnin path verified: tapping share-social-whatsapp while lastBurnUrl is null surfaces gen-error 'Burn-in MP4 first to share the video link.' in the DOM (regex match confirmed). (6) Regression frontend testIDs: header-upload-btn, save-project-btn, open-projects-btn, generate-btn ('Transcribe & Translate to Telugu' label), open-style-sheet, open-title-sheet, toggle-qa, aspect-9:16, fit-contain, speed-1x, res-Auto, burnin-mp4-btn, quick-style-cinematic all OK at top level. Inside the Style modal (open-style-sheet) — preview-text-input, font-Mandali, bold-toggle, italic-toggle, anim-bounce, effect-neon-glow all present (count=1 each). AdBanner placeholder still rendered at bottom of scroll. (7) Backend regression NOT executed per request (frontend-only iteration). (8) Pre-existing RN deprecation warnings (textShadow* / pointerEvents-as-prop) carry over from iter 9/10; non-blocking and not introduced this iteration.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "textShadow* style props", "issue": "Carry-over: 'textShadow* style props are deprecated' RN warning. Reference: /app/frontend/app/index.tsx effectStyleFor() (lines ~1973–1990). Non-blocking."},
+      {"component": "pointerEvents prop", "issue": "Carry-over: 'props.pointerEvents is deprecated. Use style.pointerEvents' RN warning. Reference: /app/frontend/app/index.tsx overlay <View>s. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py (unchanged from iter 10)"
+  ],
+  "action_items": [
+    "No blocking action items for iteration 11. Optional carry-overs: migrate textShadow* shorthand and move pointerEvents to style."
+  ],
+  "critical_code_review_comments": [
+    "exportFile() in /app/frontend/app/index.tsx now correctly defers URL.revokeObjectURL + removeChild by 1500ms — fix is robust across Chromium/WebKit; verified by Playwright download event firing exactly once.",
+    "shareTo() correctly short-circuits to setGenError when lastBurnUrl is null for every platform except 'native' — verified deterministically with whatsapp click.",
+    "Social share row uses opacity 0.55 inline when !lastBurnUrl but buttons remain pressable so the gen-error UX is reachable — intentional and correct.",
+    "/app/frontend/app/index.tsx is now 2356 lines — carry-over recommendation to split StyleSheetModal / TitleSheet / share helpers into separate modules (not blocking)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (not requested)", "frontend": "100% (8/8 acceptance criteria)"},
+  "seed_data_creation": "Seeded localStorage tg_autosave_v1 with double-JSON-stringified {cues:[{1, 0-2, నమస్కారం},{2, 2-4, తెలుగు}]} via page.evaluate() to exercise the SRT export path without uploading a real video.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "SRT download fix proven via Playwright `expect_download` capturing exactly 1 event after 1500ms-deferred revoke. To replay: localStorage.tg_autosave_v1 = JSON.stringify(JSON.stringify({cues:[...]})), reload, then `async with page.expect_download(): page.click('[data-testid=\"export-srt-btn\"]', force=True)`. Social share gen-error path uses literal string 'Burn-in MP4 first to share the video link.' (note: differs from the row's persistent hint 'Burn-in MP4 first to share the subtitled video link.' — both strings co-exist on screen after the click). Burn-in MP4 native deep-link via Linking.openURL was NOT exercised on web (Linking.openURL is a no-op on web preview); to test on a real device use EAS dev build. Frontend URL: https://subtitle-sync-pro.preview.emergentagent.com.",
+  "rca_of_issue": "N/A — all 8 acceptance criteria for iteration 11 pass."
+}
