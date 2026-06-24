@@ -1,0 +1,29 @@
+{
+  "summary": "Iteration 5 verification of @fontsource font URL fix (.ttf -> .woff2 + unversioned package paths). ALL 11 review-request scenarios PASS. Curl verification: all 10 @fontsource WOFF2 URLs return HTTP 200 (noto-sans-telugu 400/700, mandali, mallanna, suranna, tenali-ramakrishna, timmana, ramabhadra, poppins 400/700). Browser network audit: 10/10 fontsource requests on initial page load returned 200 — ZERO cdn.jsdelivr.net 404s (down from ~10 in iteration 4). 0 console errors, 0 page errors on cold load. TypeScript build clean (npx tsc --noEmit exit 0). ESLint clean on app/index.tsx and src/hooks/use-telugu-fonts.ts. UI regression: app-header, header-upload-btn, hero-telugu-text, open-style-sheet, open-title-sheet, open-telugu-input, footer, aspect-9:16, export-srt-btn, generate-btn, quick-style-karaoke all visible. Style sheet exposes all 11 font tiles (System, NotoSansTelugu, Mandali, Mallanna, Suranna, TenaliRamakrishna, Timmana, Ramabhadra, Poppins, Serif, Monospace). Tapping font-Mandali -> subtitle-text computed fontFamily='Mandali' (real font, not fallback). italic-toggle ON -> fontStyle=italic; bold-toggle ON -> fontWeight=500 baseline / 900 when bold. Title sheet: translit-input 'namaskaram' returned Gemini suggestion 'నమస్కారం' in ~5.5s; tapping translit-sugg-0 appended it to title-input. Footer text confirmed: 'తెలుగు సినిమా' + 'POWERED BY GEMINI · NOTO SANS TELUGU · MANDALI · SURANNA'. quick-style-karaoke (tapped from main screen) flips subtitle-text color to rgb(250,204,21)=#FACC15, fontFamily=Ramabhadra, fontSize=24px. The iteration-4 font 404 issue is FULLY RESOLVED. Two pre-existing non-blocking RN-web deprecation warnings remain (textShadow* props, pointerEvents prop) — already reported in iteration 4.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "textShadow* style props", "issue": "RN-web deprecation warning: 'textShadow*' (textShadowColor/Offset/Radius) deprecated, use 'textShadow' shorthand. Multiple call sites: /app/frontend/app/index.tsx:520-532 (effectStyle) and effectStyleFor at line 1461. Carry-over from iteration 4 — non-blocking."},
+      {"component": "pointerEvents prop", "issue": "RN-web deprecation: props.pointerEvents deprecated, move to style.pointerEvents. Several <View pointerEvents=\"none\"> usages in /app/frontend/app/index.tsx. Carry-over from iteration 4 — non-blocking."}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_5.json", "/app/test_reports/iteration_4.json"],
+  "action_items": [
+    "(None blocking) Iteration 5 ships clean — font 404s fixed, all flows working. Optional cleanup items from iteration 4 still open: (a) migrate textShadow* style props to 'textShadow' shorthand, (b) move pointerEvents='none' from prop to style.pointerEvents, (c) split /app/frontend/app/index.tsx (1745 lines) into smaller modules, (d) consolidate near-duplicate effectStyle vs effectStyleFor."
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/app/index.tsx is 1745 lines (> 700-line guideline). Consider extracting StyleSheet_Modal, TitleSheet, FontPickerRow, QUICK_STYLES row, and the styles object into separate files.",
+    "DRY: effectStyle (line 517, inside Index) and module-level effectStyleFor (line 1461) implement nearly identical switch logic — consolidate.",
+    "use-telugu-fonts.ts is well-structured; the FS() helper + unversioned jsDelivr paths is a clean fix."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only test)", "frontend": "100% (11/11 scenarios pass)"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Frontend serves at https://subtitle-sync-pro.preview.emergentagent.com. Font URLs in /app/frontend/src/hooks/use-telugu-fonts.ts now use .woff2 with unversioned @fontsource/<pkg>/files/<pkg>-<slug>-<weight>-normal.woff2 — all 10 verified 200 via curl and browser network log. TESTING TIP: quick-style-* tiles live in a horizontal scroll row on the MAIN screen (not inside style-sheet modal). To tap them programmatically you must NOT have the style-sheet modal open — close any modal first, scroll_into_view_if_needed(), then click. If you click them with the modal open even with force=True, Pressable's onPress does not fire (modal overlay swallows the press). Gemini /api/translit/telugu (POST {text}) typically responds in 4-6 seconds; wait up to 12s before declaring failure.",
+  "rca_of_issue": "Original iteration-4 issue: @fontsource jsDelivr URLs used .ttf extension and a pinned version, but @fontsource only ships .woff2 in /files/, and the pinned version path resolved to 404. Main agent fix: switched extension to .woff2 and removed version pin so unversioned URL resolves to latest. Verified end-to-end: curl returns 200 on all 10 URLs, browser loads all 10 with 200 status, expo-font useFonts injects @font-face successfully, getComputedStyle confirms real font families (Mandali, Ramabhadra) instead of system fallback."
+}
