@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 10 — watermark/footer removal + Google AdMob integration fully verified. (1) Watermark removal CONFIRMED: 'TELUGU · SUBTITLES · STUDIO', 'TELUGU·SUBTITLES·STUDIO', 'POWERED BY GEMINI', and 'తెలుగు సినిమా' are all ABSENT from document.body.innerText. neon-hero testID no longer rendered; preview empty state now shows the upload icon + 'Upload a video to begin' (verified visually + via DOM scrape). footer testID no longer rendered. (2) AdMob integration: app.json plugins[] contains ['react-native-google-mobile-ads', { androidAppId: 'ca-app-pub-3940256099942544~3347511713', iosAppId: 'ca-app-pub-3940256099942544~1458002511' }] (Google's official test app IDs). Web preview correctly resolves /app/frontend/src/ads.web.tsx via Metro platform-extension — no react-native-google-mobile-ads native code in the web bundle (no related console errors). Bottom of scroll renders testID='bottom-ad-banner' with visible text 'Ad space — visible in mobile builds' (screenshot confirmed). (3) TypeScript clean: `npx tsc --noEmit` exit 0. ESLint clean on /app/frontend/app/index.tsx, /app/frontend/src/ads.tsx and /app/frontend/src/ads.web.tsx (no issues). (4) Regression — Frontend: all 16 required testIDs present (header-upload-btn, generate-btn, open-style-sheet, open-title-sheet, toggle-qa, aspect-9:16, fit-contain, speed-1x, save-project-btn, open-projects-btn, export-srt-btn, burnin-mp4-btn, resolution-row, preview-text-input, quick-styles-row, video-adjustments). Generate-btn label still 'Transcribe & Translate to Telugu'. open-projects-btn navigates to /projects and back-btn returns to /. Style sheet modal opens via open-style-sheet. (5) Regression — Backend: 18/18 pytest cases pass in ~17.5s — GET /api/, GET /api/health (ffmpeg=true, telugu_font=true), POST /api/translit/telugu, /api/projects CRUD, /api/burnin happy paths (480p + 1080p with burned Telugu subs), Whisper+Gemini Telugu pipeline produces multiple Telugu cues with Telugu Unicode, silent video returns 200 not 500. (6) Pre-existing non-blocking RN deprecation warnings (textShadow* and pointerEvents-as-prop) still present — already reported in iteration 9; not introduced by this iteration. No new red screens, no new bundler errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "textShadow* style props", "issue": "Console warning: '\"textShadow*\" style props are deprecated. Use \"textShadow\"' (pre-existing, reported in iter 9). Reference: /app/frontend/app/index.tsx (header sub / remaining shadow text). Non-blocking."},
+      {"component": "pointerEvents prop", "issue": "Console warning: 'props.pointerEvents is deprecated. Use style.pointerEvents' (pre-existing, reported in iter 9). Reference: /app/frontend/app/index.tsx letterbox/safe-area overlay Views. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "[Optional, non-blocking, carry-over from iter 9] Migrate textShadow* props to the new `textShadow` shorthand in /app/frontend/app/index.tsx to silence RN newArch warning.",
+    "[Optional, non-blocking, carry-over from iter 9] Move pointerEvents=\"none\" prop into style={{ pointerEvents: 'none' }} for overlay <View> elements in /app/frontend/app/index.tsx.",
+    "[Pre-publish reminder] Before shipping to Play Store / App Store, replace Google's test app IDs in app.json (ca-app-pub-3940256099942544~…) with the developer's real AdMob app IDs. The ads.tsx native impl uses TestIds.BANNER and TestIds.INTERSTITIAL — swap to real ad unit IDs at the same time."
+  ],
+  "critical_code_review_comments": [
+    "ads.tsx uses dynamic require('react-native-google-mobile-ads') guarded by Platform.OS !== 'web' and a try/catch — this is belt-and-braces because Metro's platform-extension resolver already picks ads.web.tsx for web. Good redundancy; protects against the Expo Go case (native binary missing) too.",
+    "AdBanner placeholder in ads.web.tsx uses identical styles to ads.tsx's fallback placeholder — DRY suggestion: extract the placeholder View into a shared module, but acceptable as-is for a tiny 40-line stub.",
+    "/app/frontend/app/index.tsx still ~1700+ lines (carry-over from iter 9). Consider extracting StyleSheetModal, TitleSheet, and Row helpers."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% (smoke + regression)"},
+  "seed_data_creation": "No new seed data this iteration. Backend tests reuse the espeak-ng/ffmpeg generated /tmp/test_video.mp4 path documented in iter 9.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "AdMob web preview ALWAYS resolves to ads.web.tsx (platform extension). Verify by searching the bundled JS or the console for 'react-native-google-mobile-ads' — should NOT appear in web bundler errors. To verify mobile-build behaviour you must do EAS dev build or `expo run:android` / `expo run:ios` — not testable from web preview. Test app IDs (Google's universal demo) currently in app.json. Frontend URL: https://subtitle-sync-pro.preview.emergentagent.com.",
+  "rca_of_issue": "N/A — no defects found in iteration 10."
+}

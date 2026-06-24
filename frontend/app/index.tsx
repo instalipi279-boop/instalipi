@@ -23,6 +23,7 @@ import { router, useLocalSearchParams } from "expo-router";
 
 import { useTeluguFonts } from "@/src/hooks/use-telugu-fonts";
 import { storage } from "@/src/utils/storage";
+import { AdBanner, createInterstitial, initAds } from "@/src/ads";
 
 const API = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
 const AUTOSAVE_KEY = "tg_autosave_v1";
@@ -351,6 +352,13 @@ export default function Index() {
   // user-editable preview text (replaces hardcoded sample)
   const [previewText, setPreviewText] = useState("");
 
+  // Initialize AdMob once on mount and create an interstitial we can show after generation
+  const interstitialRef = React.useRef<ReturnType<typeof createInterstitial> | null>(null);
+  useEffect(() => {
+    initAds();
+    interstitialRef.current = createInterstitial();
+  }, []);
+
   // download resolution
   const [dlRes, setDlRes] = useState<"Auto" | "1080" | "720" | "480" | "Original">("Auto");
 
@@ -526,6 +534,9 @@ export default function Index() {
       const data = await r.json();
       setVideoId(data.video_id || null);
       setCues(data.cues || []);
+      if (data.cues?.length) {
+        try { interstitialRef.current?.show(); } catch { /* ignore */ }
+      }
       if (!data.cues || data.cues.length === 0) {
         setGenError("No subtitles detected. Try another video.");
       }
@@ -828,44 +839,16 @@ export default function Index() {
               />
             </View>
           ) : (
-            <View style={StyleSheet.absoluteFill} testID="neon-hero">
+            <View style={StyleSheet.absoluteFill} testID="preview-placeholder">
               <LinearGradient
-                colors={["#1a0033", "#0A0B0E", "#1a0033"]}
+                colors={["#11141A", "#0A0B0E"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-              {/* Neon Telugu hero text */}
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                <Text
-                  style={{
-                    color: "#22D3EE",
-                    fontSize: 44,
-                    fontWeight: "900",
-                    letterSpacing: 1,
-                    textShadowColor: "#22D3EE",
-                    textShadowOffset: { width: 0, height: 0 },
-                    textShadowRadius: 16,
-                  }}
-                  testID="hero-telugu-text"
-                >
-                  నమస్కారం
-                </Text>
-                <Text
-                  style={{
-                    color: "#EC4899",
-                    fontSize: 18,
-                    fontWeight: "800",
-                    marginTop: 10,
-                    letterSpacing: 2,
-                    textShadowColor: "#EC4899",
-                    textShadowOffset: { width: 0, height: 0 },
-                    textShadowRadius: 12,
-                  }}
-                >
-                  TELUGU · SUBTITLES · STUDIO
-                </Text>
-                <Text style={{ color: T.mute, fontSize: 11, marginTop: 12 }}>Upload a video to begin</Text>
+                <Ionicons name="cloud-upload-outline" size={42} color={T.mute} />
+                <Text style={{ color: T.mute, fontSize: 12, marginTop: 10 }}>Upload a video to begin</Text>
               </View>
             </View>
           )}
@@ -1553,11 +1536,8 @@ export default function Index() {
           ))}
         </View>
 
-        {/* Footer creative asset */}
-        <View style={styles.footerWrap} testID="footer">
-          <Text style={[styles.footerTelugu, { fontFamily: ff("Suranna") }]}>తెలుగు సినిమా</Text>
-          <Text style={styles.footerLine}>POWERED BY GEMINI · NOTO SANS TELUGU · MANDALI · SURANNA</Text>
-        </View>
+        {/* AdMob banner (placeholder on web/Expo Go, real ad in dev/prod builds) */}
+        <AdBanner testID="bottom-ad-banner" />
       </ScrollView>
 
       {/* Style Modal */}
