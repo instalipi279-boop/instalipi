@@ -1080,22 +1080,6 @@ export default function Index() {
           </View>
         )}
 
-        {/* Telugu Input prominent card */}
-        <Pressable
-          style={styles.teluguCard}
-          onPress={() => setShowTitleSheet(true)}
-          testID="open-telugu-input"
-        >
-          <View style={styles.googleBadge}>
-            <Text style={styles.googleBadgeText}>G</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.teluguCardTitle}>Type in Telugu (తెలుగు)</Text>
-            <Text style={styles.teluguCardSub}>Google Input Tools — type &lsquo;namaskaram&rsquo; → నమస్కారం</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={T.mute} />
-        </Pressable>
-
         {/* Quick controls */}
         <View style={styles.quickRow}>
           <Pressable style={styles.quickBtn} onPress={() => setShowStyle(true)} testID="open-style-sheet">
