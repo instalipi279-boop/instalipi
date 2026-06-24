@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -202,7 +202,7 @@ function qaToCsv(qa: QAEntry[]): string {
 const SAMPLE_CUE: Cue = { index: 1, start: 0, end: 3, text: "నమస్కారం, తెలుగు ఉపశీర్షికలు" };
 
 export default function Index() {
-  const insets = useSafeAreaInsets();
+  useSafeAreaInsets();
   const [videoUri, setVideoUri] = useState<string | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
   const [generating, setGenerating] = useState(false);
@@ -398,16 +398,6 @@ export default function Index() {
 
   // Compute letterbox box inside the preview container
   const PREVIEW_HEIGHT = 360;
-  const PREVIEW_WIDTH_FRAC = 1;
-  const safeBox = useMemo(() => {
-    // container has aspect 16/9-ish wide; we'll measure dynamically via fixed width
-    // We'll compute as percentages so layout adapts.
-    if (!aspectRatio) {
-      return { left: 0, right: 0, top: 0, bottom: 0, label: "Free" };
-    }
-    // assume container ratio
-    return { ratio: aspectRatio };
-  }, [aspectRatio]);
 
   // Preview container measure
   const [previewW, setPreviewW] = useState(0);
@@ -984,13 +974,13 @@ export default function Index() {
         titleColor={titleColor}
         setTitleColor={setTitleColor}
         translitInput={translitInput}
-        setTranslitInput={(v) => {
+        setTranslitInput={(v: string) => {
           setTranslitInput(v);
           askTranslit(v);
         }}
         translitSuggestions={translitSuggestions}
         translitLoading={translitLoading}
-        applySuggestion={(s) => setTitle((title + " " + s).trim())}
+        applySuggestion={(s: string) => setTitle((title + " " + s).trim())}
       />
     </SafeAreaView>
   );
@@ -1003,7 +993,6 @@ function StyleSheet_Modal(props: any) {
     gradAngle, setGradAngle, font, setFont, fontSize, setFontSize,
     blockAlign, setBlockAlign, lineAlign, setLineAlign, wrap, setWrap, animation, setAnimation, effect, setEffect,
   } = props;
-  const [pickerFor, setPickerFor] = useState<null | "color" | "bgA" | "bgB">(null);
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalBg}>
