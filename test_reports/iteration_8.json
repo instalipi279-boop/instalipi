@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 8 — ffmpeg burn-in worker + Recent Projects screen + pointerEvents JSX migration. BACKEND: 16/16 pytest tests PASS in 25.6s. /api/health reports {ok:true, ffmpeg:true, telugu_font:true}. /api/burnin happy path produces a real 480p H.264 MP4 (verified via ffprobe: codec_name=h264, height=480) with Telugu cue+title burnt in via NotoSansTelugu-Bold + drawtext. /api/burnin returns 404 for unknown video_id and 400 for empty cues, as specified. 1080p resolution test produced exact height=1080. Existing endpoints (GET /api/, POST /api/translit/telugu, POST/GET /api/projects, GET /api/projects/{id}, POST /api/subtitles/generate, static /api/uploads/, /api/outputs/) all functional. No mongo _id leakage. FRONTEND: TypeScript clean (tsc --noEmit exit 0), ESLint clean on index.tsx + projects.tsx. Mobile (390x844) preview boots cleanly. Header now exposes testIDs open-projects-btn, save-project-btn, header-upload-btn (all count=1). burnin-mp4-btn rendered in Export section with opacity 0.5 when no videoId/cues (correctly disabled). Tap open-projects-btn → /projects loads with back-btn + refresh-btn + 4 project rows (including a freshly seeded TEST_FE_Project with Telugu title 'తెలుగు టైటిల్'). refresh-btn re-fetches list. Tap project-{id} row navigates to /?projectId=<id> and cue-row-1 hydrates correctly. back-btn from /projects works (router.back). pointerEvents JSX-prop deprecation warnings REDUCED from ~8 to exactly 1 in console (acceptance criteria 0–1 met). textShadow* deprecation warnings still present (3) — acceptable per request. Zero page errors. One dev-only console warn 'GO_BACK was not handled' appears when deep-linking into /projects with no history — non-blocking, Expo Router dev warning only.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Hero/subtitle/title text", "issue": "textShadowColor/textShadowOffset/textShadowRadius style props still in use → 3 RN-web deprecation warnings (acceptable per request, deferred). Reference: /app/frontend/app/index.tsx effectStyleFor() and hero text."},
+      {"component": "Letterbox overlay View", "issue": "1 residual pointerEvents-prop deprecation warning remains (down from ~8). One JSX usage may still exist; main agent has already migrated 8 of 9 sites. Acceptance criteria (0-1) met."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: locate and migrate the last remaining pointerEvents JSX-prop occurrence to style.pointerEvents to reach 0 warnings.",
+    "Optional (deferred): consolidate textShadowColor/Offset/Radius into the new textShadow shorthand to silence the 3 textShadow* deprecation warnings."
+  ],
+  "critical_code_review_comments": [
+    "ffmpeg cmd correctly escapes the .srt path (colons + quotes) for the subtitles filter; force_style uses ASS BGR with proper hex byte swap (req.color RRGGBB → BBGGRR).",
+    "Burn-in timeout is 240s with proper proc.kill + 504 response — good safety net.",
+    "Outputs are written to /app/backend/outputs and served via /api/outputs static mount — proper kubernetes ingress prefix usage.",
+    "ProjectsScreen uses Pressable + safe testIDs (project-{id}, back-btn, refresh-btn) and handles loading/error/empty states distinctly.",
+    "burnin-mp4-btn correctly gates disabled state on (!videoId || cues.length === 0 || burning) with visual opacity 0.5.",
+    "Note: server.py uses os.environ[...] for required keys — will hard-fail if any env var missing, which is the desired fail-fast behavior."
+  ],
+  "updated_files": ["/app/backend/tests/test_telugu_sync_api.py"],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "100% (12/12 acceptance points)"},
+  "seed_data_creation": "Seeded a TEST_FE_Project via POST /api/projects (id=d80cfd74...) from inside the browser to verify the Recent Projects list + row-tap → workspace hydration. Burn-in tests seeded UUID-named MP4s into /app/backend/uploads/ by copying /tmp/test_video.mp4 (3 burn-in test mp4 outputs created under /app/backend/outputs/).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend tests live in /app/backend/tests/test_telugu_sync_api.py — pytest-based with 16 tests, runs in ~26s. /tmp/test_video.mp4 is the seed video used by both subtitle-generate and burnin tests. To exercise burn-in without paying the Gemini cost, copy /tmp/test_video.mp4 into /app/backend/uploads/{uuid}.mp4 and call /api/burnin with that uuid. Output mp4s land under /app/backend/outputs/{job_id}.mp4 and are served via /api/outputs/{job_id}.mp4. /api/health is a fast smoke endpoint reporting ffmpeg + telugu_font availability.",
+  "rca_of_issue": "n/a — no bugs reproduced; all Iter-8 acceptance criteria from the review request passed (burn-in 200 + ffprobe verified 480p/1080p H.264, burn-in 404/400 negatives, projects screen end-to-end, header testIDs, pointerEvents warnings down to 1)."
+}

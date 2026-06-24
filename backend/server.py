@@ -1,5 +1,5 @@
 from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -9,6 +9,8 @@ import re
 import json
 import logging
 import uuid
+import shlex
+import asyncio
 from pathlib import Path
 from typing import List, Optional, Any
 from datetime import datetime, timezone
@@ -22,6 +24,10 @@ load_dotenv(ROOT_DIR / ".env")
 
 UPLOAD_DIR = ROOT_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
+OUTPUT_DIR = ROOT_DIR / "outputs"
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+TELUGU_FONT = "/usr/share/fonts/truetype/noto/NotoSansTelugu-Bold.ttf"
 
 mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
@@ -232,6 +238,15 @@ async def translit_telugu(req: TranslitRequest):
     return TranslitResponse(suggestions=[])
 
 
+class BurnInRequest(BaseModel):
+    video_id: str
+    cues: List[Cue]
+    resolution: str = "Auto"  # Auto / 1080 / 720 / 480 / Original
+    title: Optional[str] = None
+    font_size: int = 24
+    color: str = "FFFFFFFF"   # ASS BGR (we'll convert)
+
+
 @api_router.post("/projects", response_model=Project)
 async def create_project(p: ProjectIn):
     proj = Project(**p.dict())
@@ -253,9 +268,130 @@ async def get_project(project_id: str):
     return Project(**doc)
 
 
+def _ts_srt(s: float) -> str:
+    if s < 0:
+        s = 0
+    h = int(s // 3600)
+    m = int((s % 3600) // 60)
+    sec = int(s % 60)
+    ms = int(round((s - int(s)) * 1000))
+    if ms == 1000:
+        ms = 999
+    return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+
+
+def cues_to_srt_text(cues: List[Cue]) -> str:
+    out = []
+    for i, c in enumerate(cues, start=1):
+        out.append(f"{i}\n{_ts_srt(c.start)} --> {_ts_srt(c.end)}\n{c.text}\n")
+    return "\n".join(out)
+
+
+@api_router.post("/burnin")
+async def burnin(req: BurnInRequest):
+    # Find the source video by video_id (the upload from /api/subtitles/generate)
+    src = None
+    for ext in ("mp4", "mov", "m4v", "webm", "mpeg", "mpg", "avi"):
+        candidate = UPLOAD_DIR / f"{req.video_id}.{ext}"
+        if candidate.exists():
+            src = candidate
+            break
+    if not src:
+        raise HTTPException(status_code=404, detail="Source video not found. Re-upload via /api/subtitles/generate first.")
+
+    if not req.cues:
+        raise HTTPException(status_code=400, detail="No cues provided")
+
+    if not Path(TELUGU_FONT).exists():
+        raise HTTPException(status_code=500, detail="Telugu font not installed on server")
+
+    # Write a temp .srt next to the video
+    job_id = str(uuid.uuid4())
+    srt_path = OUTPUT_DIR / f"{job_id}.srt"
+    out_path = OUTPUT_DIR / f"{job_id}.mp4"
+    srt_path.write_text(cues_to_srt_text(req.cues), encoding="utf-8")
+
+    # Resolution scale
+    scale_filter = ""
+    if req.resolution == "1080":
+        scale_filter = "scale=-2:1080,"
+    elif req.resolution == "720":
+        scale_filter = "scale=-2:720,"
+    elif req.resolution == "480":
+        scale_filter = "scale=-2:480,"
+    # Auto and Original: no scaling
+
+    # ASS force_style: PrimaryColour is &HBBGGRR (BGR), so swap hex
+    c = req.color.lstrip("#")
+    if len(c) == 6:
+        bgr = c[4:6] + c[2:4] + c[0:2]
+    else:
+        bgr = "FFFFFF"
+    fontsdir = str(Path(TELUGU_FONT).parent)
+    style = (
+        f"FontName=Noto Sans Telugu,FontSize={req.font_size},"
+        f"PrimaryColour=&H00{bgr},"
+        "OutlineColour=&H00000000,BorderStyle=3,Outline=2,Shadow=0,Alignment=2,MarginV=30"
+    )
+
+    # Escape path for ffmpeg subtitles filter (commas + colons cause issues)
+    srt_arg = str(srt_path).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    subs = f"subtitles='{srt_arg}':fontsdir='{fontsdir}':force_style='{style}'"
+
+    vf = scale_filter + subs
+
+    # Optional drawtext for title at the top (only if title given)
+    if req.title:
+        title_text = req.title.replace(":", r"\:").replace("'", r"\'")
+        drawtext = (
+            f"drawtext=fontfile='{TELUGU_FONT}':text='{title_text}':"
+            f"fontsize={req.font_size + 4}:fontcolor=white:"
+            "borderw=2:bordercolor=black@0.8:x=(w-text_w)/2:y=h*0.06"
+        )
+        vf = vf + "," + drawtext
+
+    cmd = [
+        "ffmpeg", "-y",
+        "-i", str(src),
+        "-vf", vf,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        str(out_path),
+    ]
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=240)
+        if proc.returncode != 0:
+            err = (stderr or b"").decode(errors="ignore")[-1200:]
+            raise HTTPException(status_code=500, detail=f"ffmpeg failed: {err}")
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise HTTPException(status_code=504, detail="Burn-in timed out (240s). Try a shorter clip.")
+    except FileNotFoundError:
+        raise HTTPException(status_code=500, detail="ffmpeg not installed on server")
+
+    download_url = f"/api/outputs/{out_path.name}"
+    return {"job_id": job_id, "download_url": download_url, "size_bytes": out_path.stat().st_size}
+
+
+@api_router.get("/health")
+async def health():
+    return {"ok": True, "ffmpeg": Path("/usr/bin/ffmpeg").exists(), "telugu_font": Path(TELUGU_FONT).exists()}
+
+
 # Serve uploaded videos via /api prefix so kubernetes ingress routes them
 app.include_router(api_router)
 app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+app.mount("/api/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
 
 app.add_middleware(
     CORSMiddleware,

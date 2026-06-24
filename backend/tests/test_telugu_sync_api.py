@@ -1,8 +1,12 @@
 """Backend tests for TeluguSync Pro API.
-Covers: health, transliteration, projects CRUD, static uploads, subtitle generation.
+Covers: health, transliteration, projects CRUD, static uploads, subtitle generation, burn-in.
 """
 import os
 import io
+import shutil
+import uuid
+import subprocess
+from pathlib import Path
 import pytest
 import requests
 
@@ -154,3 +158,121 @@ class TestSubtitleGeneration:
         head = session.get(upload_url, timeout=30, stream=True)
         head.close()
         assert head.status_code == 200, f"Uploaded video not served: {head.status_code}"
+
+
+# ---------- Health (ffmpeg + font) ----------
+class TestHealthEndpoint:
+    def test_health_reports_ffmpeg_and_font(self, session):
+        r = session.get(f"{API}/health", timeout=30)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body.get("ok") is True
+        assert body.get("ffmpeg") is True, "ffmpeg missing on server"
+        assert body.get("telugu_font") is True, "NotoSansTelugu-Bold not installed"
+
+
+# ---------- Burn-in ----------
+UPLOAD_DIR = Path("/app/backend/uploads")
+OUTPUT_DIR = Path("/app/backend/outputs")
+
+
+def _seed_video_id() -> str:
+    """Copy /tmp/test_video.mp4 into /app/backend/uploads/{uuid}.mp4 and return uuid."""
+    assert Path(TEST_VIDEO_PATH).exists(), "Missing /tmp/test_video.mp4 seed"
+    vid = str(uuid.uuid4())
+    dst = UPLOAD_DIR / f"{vid}.mp4"
+    UPLOAD_DIR.mkdir(exist_ok=True)
+    shutil.copy(TEST_VIDEO_PATH, dst)
+    return vid
+
+
+class TestBurnIn:
+    seeded_video_id = None
+
+    def test_burnin_404_when_video_id_unknown(self, session):
+        r = session.post(f"{API}/burnin", json={
+            "video_id": "does-not-exist-xyz",
+            "cues": [{"index": 1, "start": 0, "end": 1, "text": "test"}],
+        }, timeout=30)
+        assert r.status_code == 404, r.text
+        assert "not found" in r.text.lower()
+
+    def test_burnin_400_when_no_cues(self, session):
+        vid = _seed_video_id()
+        TestBurnIn.seeded_video_id = vid
+        r = session.post(f"{API}/burnin", json={
+            "video_id": vid,
+            "cues": [],
+        }, timeout=30)
+        assert r.status_code == 400, r.text
+
+    def test_burnin_happy_path_480p_telugu(self, session):
+        vid = TestBurnIn.seeded_video_id or _seed_video_id()
+        TestBurnIn.seeded_video_id = vid
+        payload = {
+            "video_id": vid,
+            "cues": [{"index": 1, "start": 0, "end": 2, "text": "నమస్కారం, స్నేహితులారా!"}],
+            "resolution": "480",
+            "title": "తెలుగు పరీక్ష",
+            "font_size": 26,
+            "color": "FFFFFF",
+        }
+        r = session.post(f"{API}/burnin", json=payload, timeout=240)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert "job_id" in body and isinstance(body["job_id"], str)
+        assert "download_url" in body and body["download_url"].startswith("/api/outputs/")
+        assert body.get("size_bytes", 0) > 0
+
+        # Download and verify content-type
+        url = f"{BASE_URL}{body['download_url']}"
+        d = session.get(url, timeout=60, stream=True)
+        assert d.status_code == 200, f"download failed {d.status_code}"
+        ctype = d.headers.get("content-type", "")
+        assert "video" in ctype or "mp4" in ctype or "octet-stream" in ctype, f"unexpected ctype {ctype}"
+        # Read first chunk and verify size matches what server reported (approx)
+        body_bytes = d.content
+        assert len(body_bytes) > 1000, f"file too small: {len(body_bytes)}"
+
+        # ffprobe to verify height=480 + h264
+        out_file = OUTPUT_DIR / f"{body['job_id']}.mp4"
+        assert out_file.exists()
+        try:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=codec_name,height,width",
+                 "-of", "default=nw=1", str(out_file)],
+                capture_output=True, text=True, timeout=30,
+            )
+            assert probe.returncode == 0, probe.stderr
+            assert "codec_name=h264" in probe.stdout, probe.stdout
+            assert "height=480" in probe.stdout, probe.stdout
+        except FileNotFoundError:
+            pytest.skip("ffprobe not available on test runner")
+
+    def test_burnin_1080p_resolution(self, session):
+        vid = _seed_video_id()
+        payload = {
+            "video_id": vid,
+            "cues": [{"index": 1, "start": 0, "end": 1, "text": "హై"}],
+            "resolution": "1080",
+            "font_size": 24,
+            "color": "FFFFFF",
+        }
+        r = session.post(f"{API}/burnin", json=payload, timeout=240)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        out_file = OUTPUT_DIR / f"{body['job_id']}.mp4"
+        assert out_file.exists()
+        try:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=height",
+                 "-of", "default=nw=1:nk=1", str(out_file)],
+                capture_output=True, text=True, timeout=30,
+            )
+            if probe.returncode == 0:
+                h = int(probe.stdout.strip())
+                assert h == 1080, f"Expected 1080 height, got {h}"
+        except FileNotFoundError:
+            pytest.skip("ffprobe not available")

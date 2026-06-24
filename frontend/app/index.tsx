@@ -19,6 +19,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import Slider from "@react-native-community/slider";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
 
 import { useTeluguFonts } from "@/src/hooks/use-telugu-fonts";
 import { storage } from "@/src/utils/storage";
@@ -280,7 +281,9 @@ const SAMPLE_TIME = { start: 0, end: 3 };
 export default function Index() {
   useSafeAreaInsets();
   useTeluguFonts();
+  const params = useLocalSearchParams<{ projectId?: string }>();
   const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [videoId, setVideoId] = useState<string | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -521,6 +524,7 @@ export default function Index() {
         throw new Error(`HTTP ${r.status}: ${txt.slice(0, 200)}`);
       }
       const data = await r.json();
+      setVideoId(data.video_id || null);
       setCues(data.cues || []);
       if (!data.cues || data.cues.length === 0) {
         setGenError("No subtitles detected. Try another video.");
@@ -577,6 +581,109 @@ export default function Index() {
     },
     [],
   );
+
+  const [burning, setBurning] = useState(false);
+
+  const burnIn = useCallback(async () => {
+    if (!videoId) {
+      setGenError("Generate subtitles first so the server has a copy of the video.");
+      return;
+    }
+    if (cues.length === 0) {
+      setGenError("No cues to burn in. Generate subtitles or edit them first.");
+      return;
+    }
+    setBurning(true);
+    setGenError(null);
+    try {
+      const r = await fetch(`${API}/burnin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          video_id: videoId,
+          cues,
+          resolution: dlRes,
+          title: title || null,
+          font_size: fontSize + 4,
+          color: color.replace("#", "") || "FFFFFFFF",
+        }),
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        throw new Error(`HTTP ${r.status}: ${txt.slice(0, 200)}`);
+      }
+      const data = await r.json();
+      const full = `${process.env.EXPO_PUBLIC_BACKEND_URL}${data.download_url}`;
+      if (Platform.OS === "web") {
+        const a = document.createElement("a");
+        a.href = full;
+        a.download = "subtitled.mp4";
+        a.click();
+      }
+    } catch (e: any) {
+      setGenError(`Burn-in failed: ${e?.message || e}`);
+    } finally {
+      setBurning(false);
+    }
+  }, [videoId, cues, dlRes, title, fontSize, color]);
+
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+
+  const saveProject = useCallback(async () => {
+    setSaving(true);
+    try {
+      const name = title || `Project ${new Date().toLocaleString()}`;
+      const r = await fetch(`${API}/projects`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          video_id: videoId,
+          cues,
+          title,
+          style: { color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect, dlRes },
+        }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      setSavedAt(Date.now());
+    } catch (e: any) {
+      setGenError(`Save failed: ${e?.message || e}`);
+    } finally {
+      setSaving(false);
+    }
+  }, [title, videoId, cues, color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect, dlRes]);
+
+  // Load a saved project when ?projectId is provided
+  useEffect(() => {
+    const pid = params.projectId;
+    if (!pid || typeof pid !== "string") return;
+    (async () => {
+      try {
+        const r = await fetch(`${API}/projects/${pid}`);
+        if (!r.ok) return;
+        const p = await r.json();
+        if (Array.isArray(p.cues)) setCues(p.cues);
+        if (p.title) setTitle(p.title);
+        if (p.video_id) setVideoId(p.video_id);
+        if (p.style) {
+          const s = p.style;
+          if (s.color) setColor(s.color);
+          if (typeof s.bgEnabled === "boolean") setBgEnabled(s.bgEnabled);
+          if (s.bgA) setBgA(s.bgA);
+          if (s.bgB) setBgB(s.bgB);
+          if (typeof s.gradAngle === "number") setGradAngle(s.gradAngle);
+          if (s.font) setFont(s.font);
+          if (typeof s.fontSize === "number") setFontSize(s.fontSize);
+          if (typeof s.bold === "boolean") setBold(s.bold);
+          if (typeof s.italic === "boolean") setItalic(s.italic);
+          if (s.animation) setAnimation(s.animation);
+          if (s.effect) setEffect(s.effect);
+          if (s.dlRes) setDlRes(s.dlRes);
+        }
+      } catch {}
+    })();
+  }, [params.projectId]);
 
   const qa = useMemo(() => buildQA(cues), [cues]);
 
@@ -665,6 +772,25 @@ export default function Index() {
             </View>
           )}
           <Pressable
+            onPress={() => router.push("/projects")}
+            style={styles.iconBtn}
+            testID="open-projects-btn"
+          >
+            <Ionicons name="folder-outline" size={16} color={T.text} />
+          </Pressable>
+          <Pressable
+            onPress={saveProject}
+            disabled={saving}
+            style={styles.iconBtn}
+            testID="save-project-btn"
+          >
+            {saving ? (
+              <ActivityIndicator color={T.text} size={14} />
+            ) : (
+              <Ionicons name="save-outline" size={16} color={savedAt ? T.success : T.text} />
+            )}
+          </Pressable>
+          <Pressable
             onPress={pickVideo}
             style={({ pressed }) => [styles.headerCta, { opacity: pressed ? 0.8 : 1 }]}
             testID="header-upload-btn"
@@ -749,8 +875,8 @@ export default function Index() {
             <>
               {/* top dim */}
               <View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   left: 0,
                   top: 0,
@@ -760,8 +886,8 @@ export default function Index() {
                 }}
               />
               <View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   left: 0,
                   bottom: 0,
@@ -771,8 +897,8 @@ export default function Index() {
                 }}
               />
               <View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   top: frame.y,
                   left: 0,
@@ -782,8 +908,8 @@ export default function Index() {
                 }}
               />
               <View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   top: frame.y,
                   right: 0,
@@ -795,8 +921,8 @@ export default function Index() {
 
               {/* amber frame ring */}
               <View
-                pointerEvents="none"
                 style={{
+                  pointerEvents: "none",
                   position: "absolute",
                   left: frame.x,
                   top: frame.y,
@@ -812,8 +938,8 @@ export default function Index() {
           {/* safe area dashed */}
           {safeArea && (
             <View
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 left: safeArea.x,
                 top: safeArea.y,
@@ -829,8 +955,8 @@ export default function Index() {
           {/* Title burn-in */}
           {!!title && safeArea && (
             <View
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 left: safeArea.x,
                 top: safeArea.y + 6,
@@ -862,8 +988,8 @@ export default function Index() {
           {/* Subtitle cue */}
           {safeArea && !!previewCue.text && (
             <View
-              pointerEvents="none"
               style={{
+                pointerEvents: "none",
                 position: "absolute",
                 left: safeArea.x,
                 top: safeArea.y,
@@ -1248,6 +1374,22 @@ export default function Index() {
             testID="export-srt-btn"
           >
             <Text style={styles.exportText}>.SRT</Text>
+          </Pressable>
+          <Pressable
+            style={[
+              styles.exportBtn,
+              { backgroundColor: T.brand, borderColor: T.brand },
+              (!videoId || cues.length === 0 || burning) && { opacity: 0.5 },
+            ]}
+            disabled={!videoId || cues.length === 0 || burning}
+            onPress={burnIn}
+            testID="burnin-mp4-btn"
+          >
+            {burning ? (
+              <ActivityIndicator color="#fff" size={14} />
+            ) : (
+              <Text style={[styles.exportText, { color: "#fff" }]}>Burn-in MP4</Text>
+            )}
           </Pressable>
           {showQA && (
             <>
