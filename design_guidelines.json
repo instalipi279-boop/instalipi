@@ -1,0 +1,156 @@
+{
+  "app_name": "TeluguSync Pro",
+  "personality": "7 Dark-First Utility DARK",
+  "personality_one_liner": "A sleek, command-center video editor with sharp metrics, live timelines, and zero friction, built for high-performance content creation.",
+  "color": {
+    "surface": "#0A0B0E",
+    "onSurface": "#F2F3F7",
+    "surfaceSecondary": "#16181D",
+    "onSurfaceSecondary": "#9CA3AF",
+    "surfaceTertiary": "#22252D",
+    "onSurfaceTertiary": "#D1D5DB",
+    "surfaceInverse": "#FFFFFF",
+    "onSurfaceInverse": "#0A0B0E",
+    "brand": "#FF4500",
+    "brandPrimary": "#FF4500",
+    "onBrandPrimary": "#FFFFFF",
+    "brandSecondary": "#FF7A40",
+    "onBrandSecondary": "#1A0700",
+    "brandTertiary": "#33160A",
+    "onBrandTertiary": "#FFB899",
+    "success": "#10B981",
+    "onSuccess": "#022C1E",
+    "warning": "#F59E0B",
+    "onWarning": "#452900",
+    "error": "#EF4444",
+    "onError": "#450A0A",
+    "border": "#2A2D35",
+    "borderStrong": "#4B515D",
+    "divider": "#1F222A"
+  },
+  "typography": {
+    "displayFontFamily": "Barlow Condensed",
+    "textFontFamily": "Satoshi",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Use tight spacing for utility panels and timeline strips. Generous spacing for video preview bounds.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": 0,
+  "navigation": "stack_only",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": false,
+    "do's": [
+      "Use solid surfaceSecondary and surfaceTertiary for dense panels, timeline strips, and floating controls to maintain crisp contrast and performance."
+    ],
+    "dont's": [
+      "Do not use blur or glass on timeline tools, property panels, or data-dense areas."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Home",
+      "purpose": "Dashboard to create a new project or select recent ones.",
+      "states": {
+        "loading": "Centered spinner",
+        "empty": "Illustration of video timeline + 'Upload Video to Start' CTA",
+        "error": "Failed to load projects + Retry button"
+      },
+      "layout": "Top-aligned header, large hero button for 'New Project (Upload)', grid of recent projects below."
+    },
+    {
+      "name": "Workspace",
+      "purpose": "Main video editing interface with live preview, timeline, and QA strip.",
+      "states": {
+        "loading": "Skeleton of video player and timeline",
+        "empty": "N/A",
+        "error": "Video decoding failed + Retry"
+      },
+      "layout": "Flex column. Top: Export/Settings bar. Middle: Video preview (flex: 1) with safe-area overlays. Bottom 40%: Segmented controls (Style, Title, Lip-Sync), Timeline scrubber, and Lip-sync QA strip with cue markers."
+    },
+    {
+      "name": "StylePanel",
+      "purpose": "Bottom sheet for configuring subtitles, fonts, gradients, and animations.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "N/A"
+      },
+      "layout": "Scrollable bottom sheet. Sections for Background (2 color pickers, angle slider), Typography (font picker, left/center/right alignment), Effects (soft shadow, neon glow, etc.), and Entrance Animations. Dense, slider-heavy layout."
+    },
+    {
+      "name": "ExportShare",
+      "purpose": "Finalize and share video and subtitles.",
+      "states": {
+        "loading": "Export progress bar",
+        "empty": "N/A",
+        "error": "Export failed + Retry"
+      },
+      "layout": "Bottom sheet or modal. Large 'Export Video' primary button. Secondary row for .SRT/JSON export. Bottom grid of social sharing presets (WhatsApp, Instagram, YouTube) using real logos."
+    }
+  ],
+  "images": {
+    "whatsapp_logo": {
+      "url": "https://images.unsplash.com/photo-1633354931133-27ac1ee5d853?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA0MTJ8MHwxfHNlYXJjaHwxfHx3aGF0c2FwcCUyMGxvZ28lMjB0cmFuc3BhcmVudHxlbnwwfHx8fDE3ODIyODE4MDB8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "WhatsApp Logo"
+    },
+    "instagram_logo": {
+      "url": "https://images.unsplash.com/photo-1611262588024-d12430b98920?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHxpbnN0YWdyYW0lMjBsb2dvJTIwdHJhbnNwYXJlbnR8ZW58MHx8fHwxNzgyMjkyODEzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Instagram Logo"
+    },
+    "youtube_logo": {
+      "url": "https://images.unsplash.com/photo-1611162616475-46b635cb6868?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHx5b3V0dWJlJTIwbG9nbyUyMHRyYW5zcGFyZW50fGVufDB8fHx8MTc4MjI5MjgxM3ww&ixlib=rb-4.1.0&q=85",
+      "alt": "YouTube Logo"
+    },
+    "google_logo": {
+      "url": "https://images.unsplash.com/photo-1662947190722-5d272f82a526?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODB8MHwxfHNlYXJjaHwxfHxnb29nbGUlMjBsb2dvJTIwdHJhbnNwYXJlbnR8ZW58MHx8fHwxNzgyMjkyODEzfDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Google Logo"
+    },
+    "video_placeholder": {
+      "url": "https://images.pexels.com/photos/28162745/pexels-photo-28162745.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "alt": "Cinematic video portrait placeholder"
+    }
+  },
+  "instructions_to_main_agent": [
+    "Follow '7 Dark-First Utility DARK' strictly. Use #0A0B0E as the primary background to avoid eye fatigue, with #FF4500 (Signal Red) as the aggressive accent color for active tools, scrubber handles, and recording states.",
+    "Use Barlow Condensed for all metrics, timecodes, and numeric sliders (e.g., angle slider, timeline stamps), and Satoshi for UI labels.",
+    "The video editor workspace must be highly dense and functional. Place the Lip-Sync QA strip immediately above or integrated with the main timeline scrubber. Phoneme/cue markers should be distinct ticks on the timeline.",
+    "Implement the Style Panel inside a Bottom Sheet. The gradient subtitle background configuration should have two color selector swatches and a numeric angle slider.",
+    "Ensure the Safe-Area Aspect Ratio overlays (9:16, 1:1, etc.) are rendered as outlined borders (using brandPrimary or borderStrong) on top of the live video preview, dimming the excluded areas.",
+    "In the ExportShare screen, display the real logos for WhatsApp, Instagram, YouTube, and Google (for input tools references) using the provided image URLs.",
+    "Do not use glassmorphism for editor panels. Use solid nested surfaces (surfaceSecondary, surfaceTertiary) to create depth. Maintain an instant, reactive feel.",
+    "Export formats (.SRT, JSON, CSV) should be distinct secondary buttons."
+  ]
+}
