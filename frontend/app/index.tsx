@@ -103,6 +103,13 @@ const ANIMS = [
   "neon-flicker",
   "rainbow-shift",
   "wave",
+  "glitch",
+  "swing",
+  "pop",
+  "drift",
+  "tilt",
+  "pulse",
+  "color-cycle",
 ];
 const EFFECTS = [
   "none",
@@ -114,6 +121,12 @@ const EFFECTS = [
   "3d-extrude",
   "rainbow-gradient",
   "glassy-emboss",
+  "double-shadow",
+  "retro-chrome",
+  "bevel",
+  "comic-pop",
+  "holographic",
+  "fire-glow",
 ];
 const WRAPS = ["wrap", "no-wrap", "balance", "pretty", "stable"];
 const ALIGNS = ["left", "center", "right"] as const;
@@ -317,6 +330,13 @@ export default function Index() {
   // active quick style
   const [activeQuickStyle, setActiveQuickStyle] = useState<string | null>(null);
 
+  // video adjustments
+  const [videoFit, setVideoFit] = useState<"cover" | "contain" | "fill">("contain");
+  const [videoSpeed, setVideoSpeed] = useState(1);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [videoBrightness, setVideoBrightness] = useState(1); // 0.4 .. 1.6
+  const [videoContrast, setVideoContrast] = useState(1);     // 0.4 .. 1.6
+
   const applyQuickStyle = useCallback((qs: QuickStyle) => {
     setColor(qs.color);
     setBgEnabled(qs.bgEnabled);
@@ -334,6 +354,14 @@ export default function Index() {
     p.muted = false;
     p.loop = false;
   });
+
+  useEffect(() => {
+    if (!videoUri) return;
+    try {
+      (player as any).playbackRate = videoSpeed;
+      (player as any).muted = videoMuted;
+    } catch {}
+  }, [videoSpeed, videoMuted, videoUri, player]);
 
   // Time polling
   useEffect(() => {
@@ -514,26 +542,7 @@ export default function Index() {
     };
   }, [frame, safeMargin]);
 
-  const effectStyle = useMemo((): any => {
-    switch (effect) {
-      case "soft-shadow":
-        return { textShadowColor: "rgba(0,0,0,0.7)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 4 };
-      case "long-shadow":
-        return { textShadowColor: "rgba(0,0,0,0.9)", textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 };
-      case "outline":
-        return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 2 };
-      case "thick-outline":
-        return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
-      case "neon-glow":
-        return { textShadowColor: T.brand, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 };
-      case "3d-extrude":
-        return { textShadowColor: "#666", textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 };
-      case "glassy-emboss":
-        return { textShadowColor: "rgba(255,255,255,0.4)", textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 2 };
-      default:
-        return {};
-    }
-  }, [effect]);
+  const effectStyle = useMemo((): any => effectStyleFor(effect), [effect]);
 
   // Animation pulse — simple opacity flicker for "animation" indicator
   const [pulse, setPulse] = useState(1);
@@ -580,12 +589,21 @@ export default function Index() {
           testID="preview-area"
         >
           {videoUri ? (
-            <VideoView
-              style={StyleSheet.absoluteFill}
-              player={player}
-              contentFit="cover"
-              nativeControls={false}
-            />
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                Platform.OS === "web"
+                  ? ({ filter: `brightness(${videoBrightness}) contrast(${videoContrast})` } as any)
+                  : null,
+              ]}
+            >
+              <VideoView
+                style={StyleSheet.absoluteFill}
+                player={player}
+                contentFit={videoFit}
+                nativeControls={false}
+              />
+            </View>
           ) : (
             <View style={StyleSheet.absoluteFill} testID="neon-hero">
               <LinearGradient
@@ -925,6 +943,96 @@ export default function Index() {
             </Pressable>
           ))}
         </ScrollView>
+
+        {/* Video Adjustments */}
+        <Text style={styles.sectionLabel}>Video Adjustments</Text>
+        <View style={styles.adjustCard} testID="video-adjustments">
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+            <Text style={styles.muted}>Fit </Text>
+            <View style={{ flexDirection: "row", gap: 6, marginLeft: 8 }}>
+              {(["contain", "cover", "fill"] as const).map((f) => (
+                <Pressable
+                  key={f}
+                  onPress={() => setVideoFit(f)}
+                  style={[styles.fitChip, videoFit === f && styles.fitChipActive]}
+                  testID={`fit-${f}`}
+                >
+                  <Text style={[styles.fitChipText, videoFit === f && { color: "#fff" }]}>{f}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+            <Text style={styles.muted}>Speed</Text>
+            <View style={{ flexDirection: "row", gap: 6, marginLeft: 8 }}>
+              {[0.5, 1, 1.25, 1.5, 2].map((s) => (
+                <Pressable
+                  key={s}
+                  onPress={() => setVideoSpeed(s)}
+                  style={[styles.fitChip, videoSpeed === s && styles.fitChipActive]}
+                  testID={`speed-${s}x`}
+                >
+                  <Text style={[styles.fitChipText, videoSpeed === s && { color: "#fff" }]}>{s}x</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+            <Text style={[styles.muted, { width: 80 }]}>Brightness</Text>
+            <Slider
+              style={{ flex: 1 }}
+              minimumValue={0.4}
+              maximumValue={1.6}
+              step={0.05}
+              value={videoBrightness}
+              onValueChange={setVideoBrightness}
+              minimumTrackTintColor={T.brand}
+              maximumTrackTintColor={T.surf2}
+              thumbTintColor={T.brand}
+              testID="brightness-slider"
+            />
+            <Text style={[styles.muted, { width: 38, textAlign: "right" }]}>{videoBrightness.toFixed(2)}</Text>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+            <Text style={[styles.muted, { width: 80 }]}>Contrast</Text>
+            <Slider
+              style={{ flex: 1 }}
+              minimumValue={0.4}
+              maximumValue={1.6}
+              step={0.05}
+              value={videoContrast}
+              onValueChange={setVideoContrast}
+              minimumTrackTintColor={T.brand}
+              maximumTrackTintColor={T.surf2}
+              thumbTintColor={T.brand}
+              testID="contrast-slider"
+            />
+            <Text style={[styles.muted, { width: 38, textAlign: "right" }]}>{videoContrast.toFixed(2)}</Text>
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={styles.muted}>Mute audio</Text>
+            <Switch value={videoMuted} onValueChange={setVideoMuted} testID="mute-toggle" />
+          </View>
+
+          <Pressable
+            onPress={() => {
+              setVideoFit("contain");
+              setVideoSpeed(1);
+              setVideoMuted(false);
+              setVideoBrightness(1);
+              setVideoContrast(1);
+            }}
+            style={styles.resetBtn}
+            testID="reset-adjustments"
+          >
+            <Ionicons name="refresh" size={14} color={T.text} />
+            <Text style={styles.resetBtnText}>Reset adjustments</Text>
+          </Pressable>
+        </View>
 
         {/* Chip rows */}
         <Text style={styles.sectionLabel}>Safe-area frame</Text>
@@ -1476,6 +1584,18 @@ function effectStyleFor(effect: string): any {
       return { textShadowColor: "rgba(255,255,255,0.4)", textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 2 };
     case "rainbow-gradient":
       return { color: "#FF4500", textShadowColor: "#A855F7", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
+    case "double-shadow":
+      return { textShadowColor: "#22D3EE", textShadowOffset: { width: -2, height: -2 }, textShadowRadius: 4 };
+    case "retro-chrome":
+      return { color: "#E5E7EB", textShadowColor: "#3B82F6", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 1 };
+    case "bevel":
+      return { textShadowColor: "rgba(0,0,0,0.6)", textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 };
+    case "comic-pop":
+      return { textShadowColor: "#FFC107", textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 };
+    case "holographic":
+      return { color: "#A855F7", textShadowColor: "#22D3EE", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 };
+    case "fire-glow":
+      return { color: "#FACC15", textShadowColor: "#FF4500", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 14 };
     default:
       return {};
   }
@@ -1525,6 +1645,27 @@ function AnimatedTile({ item, kind, active }: { item: string; kind: "animation" 
         break;
       case "wave":
         dynamic = { transform: [{ translateY: phase ? -3 : 3 }] };
+        break;
+      case "glitch":
+        dynamic = { transform: [{ translateX: phase ? -2 : 2 }, { skewX: phase ? "8deg" : "-8deg" }], color: phase ? "#22D3EE" : "#EC4899" };
+        break;
+      case "swing":
+        dynamic = { transform: [{ rotate: phase ? "-8deg" : "8deg" }] };
+        break;
+      case "pop":
+        dynamic = { transform: [{ scale: phase ? 1.3 : 1 }] };
+        break;
+      case "drift":
+        dynamic = { transform: [{ translateX: phase ? -4 : 4 }] };
+        break;
+      case "tilt":
+        dynamic = { transform: [{ rotate: phase ? "6deg" : "-6deg" }, { scale: phase ? 1.05 : 0.95 }] };
+        break;
+      case "pulse":
+        dynamic = { opacity: phase ? 1 : 0.5, transform: [{ scale: phase ? 1.1 : 0.95 }] };
+        break;
+      case "color-cycle":
+        dynamic = { color: phase ? "#FACC15" : "#10B981" };
         break;
     }
   } else {
@@ -1721,6 +1862,23 @@ const styles = StyleSheet.create({
   },
   teluguCardTitle: { color: T.text, fontSize: 14, fontWeight: "800" },
   teluguCardSub: { color: T.mute, fontSize: 11, marginTop: 2 },
+
+  adjustCard: {
+    marginHorizontal: 12, padding: 12, borderRadius: 12,
+    backgroundColor: T.surf, borderWidth: 1, borderColor: T.border,
+  },
+  fitChip: {
+    paddingHorizontal: 10, height: 28, borderRadius: 999, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center",
+  },
+  fitChipActive: { backgroundColor: T.brand, borderColor: T.brand },
+  fitChipText: { color: T.text, fontSize: 11, fontWeight: "700" },
+  resetBtn: {
+    marginTop: 12, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6,
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
+    backgroundColor: T.surf2, borderWidth: 1, borderColor: T.border,
+  },
+  resetBtnText: { color: T.text, fontSize: 11, fontWeight: "700" },
 
   footerWrap: {
     marginTop: 28, paddingVertical: 16, alignItems: "center",
