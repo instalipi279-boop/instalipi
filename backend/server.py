@@ -36,7 +36,7 @@ db = client[os.environ["DB_NAME"]]
 
 EMERGENT_LLM_KEY = os.environ["EMERGENT_LLM_KEY"]
 
-app = FastAPI(title="TeluguSync Pro")
+app = FastAPI(title="INSTA LIPI")
 api_router = APIRouter(prefix="/api")
 
 # ---------- Models ----------
@@ -233,7 +233,7 @@ def _split_long_segments(segs: List[dict], max_dur: float = 4.5, max_chars: int 
 # ---------- Routes ----------
 @api_router.get("/")
 async def root():
-    return {"message": "TeluguSync Pro API", "ok": True}
+    return {"message": "INSTA LIPI API", "ok": True}
 
 
 @api_router.post("/subtitles/generate", response_model=GenerateResponse)

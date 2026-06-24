@@ -749,7 +749,7 @@ export default function Index() {
 
   const shareTo = useCallback(async (platform: string) => {
     const url = lastBurnUrl || "";
-    const txt = "Check out this Telugu-subtitled video I made with TeluguSync Pro!";
+    const txt = "Check out this Telugu-subtitled video I made with INSTA LIPI!";
     const enc = encodeURIComponent;
     if (!url && platform !== "native") {
       setGenError("Burn-in MP4 first to share the video link.");
@@ -766,7 +766,7 @@ export default function Index() {
       if (platform === "native") {
         if (Platform.OS === "web") {
           if ((navigator as any).share) {
-            await (navigator as any).share({ title: "TeluguSync Pro", text: txt, url });
+            await (navigator as any).share({ title: "INSTA LIPI", text: txt, url });
           } else if (navigator?.clipboard) {
             await navigator.clipboard.writeText(url);
           }
@@ -1545,7 +1545,7 @@ export default function Index() {
             style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
             disabled={cues.length === 0}
             onPress={() => {
-              const header = `; TeluguSync Pro — target resolution: ${dlRes === "Auto" ? "auto (match source)" : dlRes === "Original" ? "original" : dlRes + "p"}\n`;
+              const header = `; INSTA LIPI — target resolution: ${dlRes === "Auto" ? "auto (match source)" : dlRes === "Original" ? "original" : dlRes + "p"}\n`;
               exportFile("subtitles.srt", header + cuesToSrt(cues), "application/x-subrip");
             }}
             testID="export-srt-btn"
