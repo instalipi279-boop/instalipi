@@ -86,13 +86,40 @@ const ALIGNS = ["left", "center", "right"] as const;
 
 const PALETTE = [
   "#FFFFFF",
+  "#000000",
   "#FF4500",
   "#FFC107",
+  "#FACC15",
   "#10B981",
   "#22D3EE",
+  "#3B82F6",
   "#A855F7",
   "#EC4899",
-  "#000000",
+];
+
+type QuickStyle = {
+  id: string;
+  label: string;
+  color: string;
+  bgEnabled: boolean;
+  bgA: string;
+  bgB: string;
+  gradAngle: number;
+  font: string;
+  fontSize: number;
+  animation: string;
+  effect: string;
+};
+
+const QUICK_STYLES: QuickStyle[] = [
+  { id: "cinematic", label: "Cinematic", color: "#FFFFFF", bgEnabled: true,  bgA: "#000000", bgB: "#1a1a1a", gradAngle: 90,  font: "Serif",     fontSize: 22, animation: "slide-up",      effect: "soft-shadow" },
+  { id: "karaoke",   label: "Karaoke",   color: "#FACC15", bgEnabled: true,  bgA: "#FF4500", bgB: "#EC4899", gradAngle: 45,  font: "System",    fontSize: 24, animation: "bounce",        effect: "neon-glow" },
+  { id: "meme",      label: "Meme",      color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "Monospace", fontSize: 20, animation: "none",          effect: "thick-outline" },
+  { id: "vlog",      label: "Vlog",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#A855F7", gradAngle: 135, font: "System",    fontSize: 18, animation: "fade",          effect: "soft-shadow" },
+  { id: "news",      label: "News",      color: "#FFFFFF", bgEnabled: true,  bgA: "#1E3A8A", bgB: "#3B82F6", gradAngle: 90,  font: "Serif",     fontSize: 18, animation: "none",          effect: "soft-shadow" },
+  { id: "reel",      label: "Reel",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#FF4500", gradAngle: 90,  font: "System",    fontSize: 22, animation: "zoom",          effect: "rainbow-gradient" },
+  { id: "neon",      label: "Neon",      color: "#22D3EE", bgEnabled: true,  bgA: "#0F172A", bgB: "#000000", gradAngle: 90,  font: "System",    fontSize: 22, animation: "neon-flicker",  effect: "neon-glow" },
+  { id: "minimal",   label: "Minimal",   color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "System",    fontSize: 18, animation: "fade",          effect: "none" },
 ];
 
 const SOCIAL_PRESETS = [
@@ -245,6 +272,22 @@ export default function Index() {
   const [translitInput, setTranslitInput] = useState("");
   const [translitSuggestions, setTranslitSuggestions] = useState<string[]>([]);
   const [translitLoading, setTranslitLoading] = useState(false);
+
+  // active quick style
+  const [activeQuickStyle, setActiveQuickStyle] = useState<string | null>(null);
+
+  const applyQuickStyle = useCallback((qs: QuickStyle) => {
+    setColor(qs.color);
+    setBgEnabled(qs.bgEnabled);
+    setBgA(qs.bgA);
+    setBgB(qs.bgB);
+    setGradAngle(qs.gradAngle);
+    setFont(qs.font);
+    setFontSize(qs.fontSize);
+    setAnimation(qs.animation);
+    setEffect(qs.effect);
+    setActiveQuickStyle(qs.id);
+  }, []);
 
   const player = useVideoPlayer(videoUri || "", (p) => {
     p.muted = false;
@@ -503,10 +546,46 @@ export default function Index() {
               nativeControls={false}
             />
           ) : (
-            <LinearGradient
-              colors={["#1a1d24", "#0A0B0E"]}
-              style={StyleSheet.absoluteFill}
-            />
+            <View style={StyleSheet.absoluteFill} testID="neon-hero">
+              <LinearGradient
+                colors={["#1a0033", "#0A0B0E", "#1a0033"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              {/* Neon Telugu hero text */}
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                <Text
+                  style={{
+                    color: "#22D3EE",
+                    fontSize: 44,
+                    fontWeight: "900",
+                    letterSpacing: 1,
+                    textShadowColor: "#22D3EE",
+                    textShadowOffset: { width: 0, height: 0 },
+                    textShadowRadius: 16,
+                  }}
+                  testID="hero-telugu-text"
+                >
+                  నమస్కారం
+                </Text>
+                <Text
+                  style={{
+                    color: "#EC4899",
+                    fontSize: 18,
+                    fontWeight: "800",
+                    marginTop: 10,
+                    letterSpacing: 2,
+                    textShadowColor: "#EC4899",
+                    textShadowOffset: { width: 0, height: 0 },
+                    textShadowRadius: 12,
+                  }}
+                >
+                  TELUGU · SUBTITLES · STUDIO
+                </Text>
+                <Text style={{ color: T.mute, fontSize: 11, marginTop: 12 }}>Upload a video to begin</Text>
+              </View>
+            </View>
           )}
 
           {/* Letterbox dim */}
@@ -755,6 +834,53 @@ export default function Index() {
             <Text style={styles.errorText}>{genError}</Text>
           </View>
         )}
+
+        {/* Quick Styles strip */}
+        <Text style={styles.sectionLabel}>Quick Styles</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+          testID="quick-styles-row"
+        >
+          {QUICK_STYLES.map((qs) => (
+            <Pressable
+              key={qs.id}
+              onPress={() => applyQuickStyle(qs)}
+              style={[
+                styles.quickStyleTile,
+                activeQuickStyle === qs.id && { borderColor: T.brand, borderWidth: 2 },
+              ]}
+              testID={`quick-style-${qs.id}`}
+            >
+              {qs.bgEnabled ? (
+                <LinearGradient
+                  colors={[qs.bgA, qs.bgB]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.quickStylePreview}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: qs.color, fontSize: 13, fontWeight: "800" }}
+                  >
+                    Aa అ
+                  </Text>
+                </LinearGradient>
+              ) : (
+                <View style={[styles.quickStylePreview, { backgroundColor: "#0F1116" }]}>
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: qs.color, fontSize: 13, fontWeight: "800" }}
+                  >
+                    Aa అ
+                  </Text>
+                </View>
+              )}
+              <Text style={styles.quickStyleLabel}>{qs.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
 
         {/* Chip rows */}
         <Text style={styles.sectionLabel}>Safe-area frame</Text>
@@ -1065,10 +1191,10 @@ function StyleSheet_Modal(props: any) {
               <ChipsRow items={WRAPS} value={wrap} onChange={setWrap} testIDPrefix="wrap" />
             </Row>
             <Row label="Animation">
-              <ChipsRow items={ANIMS} value={animation} onChange={setAnimation} testIDPrefix="anim" />
+              <AnimatedTileRow items={ANIMS} value={animation} onChange={setAnimation} testIDPrefix="anim" kind="animation" />
             </Row>
             <Row label="Text effect">
-              <ChipsRow items={EFFECTS} value={effect} onChange={setEffect} testIDPrefix="effect" />
+              <AnimatedTileRow items={EFFECTS} value={effect} onChange={setEffect} testIDPrefix="effect" kind="effect" />
             </Row>
           </ScrollView>
         </View>
@@ -1179,6 +1305,108 @@ function ChipsRow({ items, value, onChange, testIDPrefix }: { items: string[]; v
   );
 }
 
+function effectStyleFor(effect: string): any {
+  switch (effect) {
+    case "soft-shadow":
+      return { textShadowColor: "rgba(0,0,0,0.7)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 4 };
+    case "long-shadow":
+      return { textShadowColor: "rgba(0,0,0,0.9)", textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 };
+    case "outline":
+      return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 2 };
+    case "thick-outline":
+      return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
+    case "neon-glow":
+      return { textShadowColor: T.brand, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 };
+    case "3d-extrude":
+      return { textShadowColor: "#666", textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 };
+    case "glassy-emboss":
+      return { textShadowColor: "rgba(255,255,255,0.4)", textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 2 };
+    case "rainbow-gradient":
+      return { color: "#FF4500", textShadowColor: "#A855F7", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
+    default:
+      return {};
+  }
+}
+
+function AnimatedTile({ item, kind, active }: { item: string; kind: "animation" | "effect"; active: boolean }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (kind !== "animation" || item === "none") return;
+    const id = setInterval(() => setTick((v) => v + 1), 600);
+    return () => clearInterval(id);
+  }, [kind, item]);
+
+  let dynamic: any = {};
+  if (kind === "animation") {
+    const phase = tick % 2 === 0;
+    switch (item) {
+      case "fade":
+        dynamic = { opacity: phase ? 1 : 0.3 };
+        break;
+      case "slide-up":
+        dynamic = { transform: [{ translateY: phase ? 0 : 8 }] };
+        break;
+      case "bounce":
+        dynamic = { transform: [{ scale: phase ? 1.15 : 0.95 }] };
+        break;
+      case "shake":
+        dynamic = { transform: [{ translateX: phase ? -3 : 3 }] };
+        break;
+      case "blur-in":
+        dynamic = { opacity: phase ? 1 : 0.4 };
+        break;
+      case "zoom":
+        dynamic = { transform: [{ scale: phase ? 1.25 : 0.85 }] };
+        break;
+      case "flip":
+        dynamic = { transform: [{ scaleX: phase ? 1 : -1 }] };
+        break;
+      case "typewriter":
+        dynamic = { opacity: phase ? 1 : 0.6 };
+        break;
+      case "neon-flicker":
+        dynamic = { opacity: Math.random() * 0.5 + 0.5 };
+        break;
+      case "rainbow-shift":
+        dynamic = { color: phase ? "#FF4500" : "#22D3EE" };
+        break;
+      case "wave":
+        dynamic = { transform: [{ translateY: phase ? -3 : 3 }] };
+        break;
+    }
+  } else {
+    dynamic = effectStyleFor(item);
+  }
+
+  return (
+    <View style={[styles.tile, active && styles.tileActive]}>
+      <View style={{ height: 28, alignItems: "center", justifyContent: "center" }}>
+        <Text
+          style={[
+            { color: T.text, fontSize: 18, fontWeight: "800" },
+            dynamic,
+          ]}
+        >
+          Aa
+        </Text>
+      </View>
+      <Text style={styles.tileLabel} numberOfLines={1}>{item}</Text>
+    </View>
+  );
+}
+
+function AnimatedTileRow({ items, value, onChange, testIDPrefix, kind }: { items: string[]; value: string; onChange: (v: any) => void; testIDPrefix: string; kind: "animation" | "effect" }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4 }}>
+      {items.map((it) => (
+        <Pressable key={it} onPress={() => onChange(it)} testID={`${testIDPrefix}-${it}`}>
+          <AnimatedTile item={it} kind={kind} active={value === it} />
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.bg },
   header: {
@@ -1235,6 +1463,24 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: T.brand, borderColor: T.brand },
   chipText: { color: T.text, fontSize: 12, fontWeight: "600" },
   chipTextActive: { color: "#fff" },
+
+  quickStyleTile: {
+    width: 88, padding: 6, borderRadius: 10, backgroundColor: T.surf,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", flexShrink: 0,
+  },
+  quickStylePreview: {
+    width: "100%", height: 44, borderRadius: 6, alignItems: "center", justifyContent: "center",
+    overflow: "hidden",
+  },
+  quickStyleLabel: { color: T.text, fontSize: 11, fontWeight: "700", marginTop: 6 },
+
+  tile: {
+    width: 88, height: 64, borderRadius: 10, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center",
+    marginRight: 8, flexShrink: 0, padding: 4,
+  },
+  tileActive: { borderColor: T.brand, borderWidth: 2 },
+  tileLabel: { color: T.mute, fontSize: 9, marginTop: 4, textAlign: "center" },
 
   customRow: {
     marginHorizontal: 12, marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: T.surf,
