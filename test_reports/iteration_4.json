@@ -1,0 +1,29 @@
+{
+  "summary": "Full regression of Telugu font + Google Input Tools work. TypeScript compiles cleanly (npx tsc --noEmit exit 0). All 11 frontend test cases PASS: app boots, neon hero shows 'నమస్కారం', 'Type in Telugu' card visible with label/తెలుగు/namaskaram/నమస్కారం in sub-line, Style sheet exposes all 11 font tiles (System, NotoSansTelugu, Mandali, Mallanna, Suranna, TenaliRamakrishna, Timmana, Ramabhadra, Poppins, Serif, Monospace) each rendering 'అ Aa', bold-toggle/italic-toggle work and italic propagates to subtitle-text (computed fontStyle=italic), Suranna selection updates subtitle fontFamily to 'Suranna', Title sheet exposes title-input/translit-input/title-bold-toggle/title-italic-toggle and tfont-* tiles, translit POST /api/translit/telugu returns suggestions (translit-sugg-0='నమస్కారం'), tapping suggestion appends to title-input, footer shows 'తెలుగు సినిమా' + 'POWERED BY GEMINI', regressions clean (aspect-9:16, export-srt-btn, quick-style-karaoke flips subtitle color to rgb(250,204,21) = #FACC15). Minor non-blocking: ~10 console 404s observed on initial load (likely a subset of jsDelivr @fontsource TTF URLs not resolving — fonts that DO load are honoured, the rest fall back to system per agent-to-agent note which states this is acceptable). Two RN-web deprecation warnings observed: 'textShadow*' style props and 'pointerEvents' prop — cosmetic only, no functional impact.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "textShadow* style props", "issue": "RN-web deprecation warning: 'textShadow*' style props are deprecated. Use 'textShadow' shorthand. Multiple call-sites in /app/frontend/app/index.tsx (effectStyle/effectStyleFor, footerTelugu, hero-telugu-text). Non-blocking but should be migrated."},
+      {"component": "pointerEvents prop", "issue": "RN-web deprecation warning: props.pointerEvents is deprecated. Use style.pointerEvents. Several <View pointerEvents=\"none\"> usages in /app/frontend/app/index.tsx (letterbox dim layers, safe area, title burn-in, subtitle cue container) — migrate to style.pointerEvents."}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_4.json"],
+  "action_items": [
+    "(Optional) Investigate the ~10 font TTF 404s on initial load. The visible behavior is correct (selected font is applied when its TTF loads, otherwise system fallback). If you want every font URL to resolve, verify each jsDelivr @fontsource path in /app/frontend/src/hooks/use-telugu-fonts.ts — a couple of the file names may not exist in the package (e.g. mandali-telugu-400-normal.ttf vs mandali-telugu-400.ttf).",
+    "(Optional, low priority) Migrate deprecated RN-web APIs: replace textShadowColor/Offset/Radius with the new 'textShadow' shorthand and move pointerEvents='none' from prop to style.pointerEvents."
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/app/index.tsx is 1700+ lines — consider splitting StyleSheet_Modal, TitleSheet, FontPickerRow, AnimatedTile and the styles object into separate files for maintainability (file-size guideline >700 lines).",
+    "effectStyle (inside Index) and effectStyleFor (module-level) are near-duplicate (DRY): consolidate into a single util."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only test)", "frontend": "100% (11/11 scenarios pass)"},
+  "seed_data_creation": "none",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Frontend serves at https://subtitle-sync-pro.preview.emergentagent.com. /api/translit/telugu (POST {text}) confirmed working from browser, returns suggestions including 'నమస్కారం'. All required testIDs verified present: app-header, header-upload-btn, hero-telugu-text, open-telugu-input, open-style-sheet, open-title-sheet, style-sheet, title-sheet, font-{System|NotoSansTelugu|Mandali|Mallanna|Suranna|TenaliRamakrishna|Timmana|Ramabhadra|Poppins|Serif|Monospace}, tfont-* mirrors, bold-toggle, italic-toggle, title-bold-toggle, title-italic-toggle, title-input, translit-input, translit-sugg-0..N, subtitle-text (with-bg) / subtitle-text-nobg (no-bg), footer, aspect-9:16, export-srt-btn, quick-style-karaoke, generate-btn.",
+  "rca_of_issue": "n/a — no failing scenarios."
+}

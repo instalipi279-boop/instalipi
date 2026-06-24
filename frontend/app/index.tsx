@@ -20,7 +20,16 @@ import * as Sharing from "expo-sharing";
 import Slider from "@react-native-community/slider";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
+import { useTeluguFonts } from "@/src/hooks/use-telugu-fonts";
+
 const API = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
+
+function ff(name: string): any {
+  if (name === "System") return undefined;
+  if (name === "Serif") return Platform.select({ ios: "Times New Roman", default: "serif" });
+  if (name === "Monospace") return Platform.select({ ios: "Courier", default: "monospace" });
+  return name; // matches the key registered with expo-font
+}
 
 // --- Theme tokens ---
 const T = {
@@ -55,7 +64,32 @@ const ASPECTS: Aspect[] = [
   { id: "custom", label: "Custom" },
 ];
 
-const FONTS = ["System", "Serif", "Monospace"];
+const FONTS = [
+  "System",
+  "NotoSansTelugu",
+  "Mandali",
+  "Mallanna",
+  "Suranna",
+  "TenaliRamakrishna",
+  "Timmana",
+  "Ramabhadra",
+  "Poppins",
+  "Serif",
+  "Monospace",
+];
+const FONT_LABELS: Record<string, string> = {
+  System: "System",
+  NotoSansTelugu: "Noto Sans",
+  Mandali: "Mandali",
+  Mallanna: "Mallanna",
+  Suranna: "Suranna",
+  TenaliRamakrishna: "Tenali",
+  Timmana: "Timmana",
+  Ramabhadra: "Ramabhadra",
+  Poppins: "Poppins",
+  Serif: "Serif",
+  Monospace: "Mono",
+};
 const ANIMS = [
   "none",
   "fade",
@@ -112,14 +146,14 @@ type QuickStyle = {
 };
 
 const QUICK_STYLES: QuickStyle[] = [
-  { id: "cinematic", label: "Cinematic", color: "#FFFFFF", bgEnabled: true,  bgA: "#000000", bgB: "#1a1a1a", gradAngle: 90,  font: "Serif",     fontSize: 22, animation: "slide-up",      effect: "soft-shadow" },
-  { id: "karaoke",   label: "Karaoke",   color: "#FACC15", bgEnabled: true,  bgA: "#FF4500", bgB: "#EC4899", gradAngle: 45,  font: "System",    fontSize: 24, animation: "bounce",        effect: "neon-glow" },
-  { id: "meme",      label: "Meme",      color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "Monospace", fontSize: 20, animation: "none",          effect: "thick-outline" },
-  { id: "vlog",      label: "Vlog",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#A855F7", gradAngle: 135, font: "System",    fontSize: 18, animation: "fade",          effect: "soft-shadow" },
-  { id: "news",      label: "News",      color: "#FFFFFF", bgEnabled: true,  bgA: "#1E3A8A", bgB: "#3B82F6", gradAngle: 90,  font: "Serif",     fontSize: 18, animation: "none",          effect: "soft-shadow" },
-  { id: "reel",      label: "Reel",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#FF4500", gradAngle: 90,  font: "System",    fontSize: 22, animation: "zoom",          effect: "rainbow-gradient" },
-  { id: "neon",      label: "Neon",      color: "#22D3EE", bgEnabled: true,  bgA: "#0F172A", bgB: "#000000", gradAngle: 90,  font: "System",    fontSize: 22, animation: "neon-flicker",  effect: "neon-glow" },
-  { id: "minimal",   label: "Minimal",   color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "System",    fontSize: 18, animation: "fade",          effect: "none" },
+  { id: "cinematic", label: "Cinematic", color: "#FFFFFF", bgEnabled: true,  bgA: "#000000", bgB: "#1a1a1a", gradAngle: 90,  font: "Suranna",          fontSize: 22, animation: "slide-up",      effect: "soft-shadow" },
+  { id: "karaoke",   label: "Karaoke",   color: "#FACC15", bgEnabled: true,  bgA: "#FF4500", bgB: "#EC4899", gradAngle: 45,  font: "Ramabhadra",       fontSize: 24, animation: "bounce",        effect: "neon-glow" },
+  { id: "meme",      label: "Meme",      color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "Mallanna",         fontSize: 20, animation: "none",          effect: "thick-outline" },
+  { id: "vlog",      label: "Vlog",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#A855F7", gradAngle: 135, font: "Mandali",          fontSize: 18, animation: "fade",          effect: "soft-shadow" },
+  { id: "news",      label: "News",      color: "#FFFFFF", bgEnabled: true,  bgA: "#1E3A8A", bgB: "#3B82F6", gradAngle: 90,  font: "NotoSansTelugu",   fontSize: 18, animation: "none",          effect: "soft-shadow" },
+  { id: "reel",      label: "Reel",      color: "#FFFFFF", bgEnabled: true,  bgA: "#EC4899", bgB: "#FF4500", gradAngle: 90,  font: "TenaliRamakrishna",fontSize: 22, animation: "zoom",          effect: "rainbow-gradient" },
+  { id: "neon",      label: "Neon",      color: "#22D3EE", bgEnabled: true,  bgA: "#0F172A", bgB: "#000000", gradAngle: 90,  font: "Timmana",          fontSize: 22, animation: "neon-flicker",  effect: "neon-glow" },
+  { id: "minimal",   label: "Minimal",   color: "#FFFFFF", bgEnabled: false, bgA: "#000000", bgB: "#000000", gradAngle: 0,   font: "Poppins",          fontSize: 18, animation: "fade",          effect: "none" },
 ];
 
 const SOCIAL_PRESETS = [
@@ -230,6 +264,7 @@ const SAMPLE_CUE: Cue = { index: 1, start: 0, end: 3, text: "నమస్కా�
 
 export default function Index() {
   useSafeAreaInsets();
+  useTeluguFonts();
   const [videoUri, setVideoUri] = useState<string | null>(null);
   const [cues, setCues] = useState<Cue[]>([]);
   const [generating, setGenerating] = useState(false);
@@ -252,6 +287,12 @@ export default function Index() {
   const [wrap, setWrap] = useState("wrap");
   const [animation, setAnimation] = useState("fade");
   const [effect, setEffect] = useState("soft-shadow");
+  const [bold, setBold] = useState(true);
+  const [italic, setItalic] = useState(false);
+
+  // title styling
+  const [titleBold, setTitleBold] = useState(true);
+  const [titleItalic, setTitleItalic] = useState(false);
 
   // safe area overlay
   const [aspect, setAspect] = useState<Aspect["id"]>("9:16");
@@ -687,9 +728,10 @@ export default function Index() {
                 style={[
                   {
                     color: titleColor,
-                    fontFamily: titleFont === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : titleFont === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                    fontFamily: ff(titleFont),
                     fontSize: 22,
-                    fontWeight: "800",
+                    fontWeight: titleBold ? "900" : "600",
+                    fontStyle: titleItalic ? "italic" : "normal",
                     textAlign: lineAlign,
                     maxWidth: safeArea.w,
                   },
@@ -740,9 +782,10 @@ export default function Index() {
                         {
                           color,
                           fontSize,
-                          fontWeight: "700",
+                          fontWeight: bold ? "900" : "500",
+                          fontStyle: italic ? "italic" : "normal",
                           textAlign: lineAlign,
-                          fontFamily: font === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : font === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                          fontFamily: ff(font),
                         },
                         effectStyle,
                       ]}
@@ -759,9 +802,10 @@ export default function Index() {
                         {
                           color,
                           fontSize,
-                          fontWeight: "700",
+                          fontWeight: bold ? "900" : "500",
+                          fontStyle: italic ? "italic" : "normal",
                           textAlign: lineAlign,
-                          fontFamily: font === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : font === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                          fontFamily: ff(font),
                         },
                         effectStyle,
                       ]}
@@ -928,6 +972,22 @@ export default function Index() {
           </View>
         )}
 
+        {/* Telugu Input prominent card */}
+        <Pressable
+          style={styles.teluguCard}
+          onPress={() => setShowTitleSheet(true)}
+          testID="open-telugu-input"
+        >
+          <View style={styles.googleBadge}>
+            <Text style={styles.googleBadgeText}>G</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.teluguCardTitle}>Type in Telugu (తెలుగు)</Text>
+            <Text style={styles.teluguCardSub}>Google Input Tools — type &lsquo;namaskaram&rsquo; → నమస్కారం</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={T.mute} />
+        </Pressable>
+
         {/* Quick controls */}
         <View style={styles.quickRow}>
           <Pressable style={styles.quickBtn} onPress={() => setShowStyle(true)} testID="open-style-sheet">
@@ -1057,6 +1117,12 @@ export default function Index() {
             </Pressable>
           ))}
         </View>
+
+        {/* Footer creative asset */}
+        <View style={styles.footerWrap} testID="footer">
+          <Text style={[styles.footerTelugu, { fontFamily: ff("Suranna") }]}>తెలుగు సినిమా</Text>
+          <Text style={styles.footerLine}>POWERED BY GEMINI · NOTO SANS TELUGU · MANDALI · SURANNA</Text>
+        </View>
       </ScrollView>
 
       {/* Style Modal */}
@@ -1077,6 +1143,10 @@ export default function Index() {
         setFont={setFont}
         fontSize={fontSize}
         setFontSize={setFontSize}
+        bold={bold}
+        setBold={setBold}
+        italic={italic}
+        setItalic={setItalic}
         blockAlign={blockAlign}
         setBlockAlign={setBlockAlign}
         lineAlign={lineAlign}
@@ -1099,6 +1169,10 @@ export default function Index() {
         setTitleFont={setTitleFont}
         titleColor={titleColor}
         setTitleColor={setTitleColor}
+        titleBold={titleBold}
+        setTitleBold={setTitleBold}
+        titleItalic={titleItalic}
+        setTitleItalic={setTitleItalic}
         translitInput={translitInput}
         setTranslitInput={(v: string) => {
           setTranslitInput(v);
@@ -1106,7 +1180,7 @@ export default function Index() {
         }}
         translitSuggestions={translitSuggestions}
         translitLoading={translitLoading}
-        applySuggestion={(s: string) => setTitle((title + " " + s).trim())}
+        applySuggestion={(s: string) => setTitle((title ? title + " " : "") + s)}
       />
     </SafeAreaView>
   );
@@ -1117,6 +1191,7 @@ function StyleSheet_Modal(props: any) {
   const {
     visible, onClose, color, setColor, bgEnabled, setBgEnabled, bgA, setBgA, bgB, setBgB,
     gradAngle, setGradAngle, font, setFont, fontSize, setFontSize,
+    bold, setBold, italic, setItalic,
     blockAlign, setBlockAlign, lineAlign, setLineAlign, wrap, setWrap, animation, setAnimation, effect, setEffect,
   } = props;
   return (
@@ -1165,7 +1240,25 @@ function StyleSheet_Modal(props: any) {
             )}
 
             <Row label="Font">
-              <ChipsRow items={FONTS} value={font} onChange={setFont} testIDPrefix="font" />
+              <FontPickerRow value={font} onChange={setFont} testIDPrefix="font" />
+            </Row>
+            <Row label="Weight & style">
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Pressable
+                  onPress={() => setBold(!bold)}
+                  style={[styles.toggleBtn, bold && styles.toggleBtnOn]}
+                  testID="bold-toggle"
+                >
+                  <Text style={[styles.toggleText, { fontWeight: "900" }, bold && { color: "#fff" }]}>B</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setItalic(!italic)}
+                  style={[styles.toggleBtn, italic && styles.toggleBtnOn]}
+                  testID="italic-toggle"
+                >
+                  <Text style={[styles.toggleText, { fontStyle: "italic", fontWeight: "700" }, italic && { color: "#fff" }]}>I</Text>
+                </Pressable>
+              </View>
             </Row>
             <Row label={`Size ${fontSize}`}>
               <Slider
@@ -1204,7 +1297,11 @@ function StyleSheet_Modal(props: any) {
 }
 
 function TitleSheet(props: any) {
-  const { visible, onClose, title, setTitle, titleFont, setTitleFont, titleColor, setTitleColor, translitInput, setTranslitInput, translitSuggestions, translitLoading, applySuggestion } = props;
+  const {
+    visible, onClose, title, setTitle, titleFont, setTitleFont, titleColor, setTitleColor,
+    titleBold, setTitleBold, titleItalic, setTitleItalic,
+    translitInput, setTranslitInput, translitSuggestions, translitLoading, applySuggestion,
+  } = props;
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalBg}>
@@ -1222,11 +1319,25 @@ function TitleSheet(props: any) {
                 onChangeText={setTitle}
                 placeholder="మీ శీర్షిక"
                 placeholderTextColor={T.mute}
-                style={[styles.input, { fontSize: 18 }]}
+                style={[
+                  styles.input,
+                  {
+                    fontSize: 18,
+                    fontFamily: ff(titleFont),
+                    fontWeight: titleBold ? "900" : "500",
+                    fontStyle: titleItalic ? "italic" : "normal",
+                  },
+                ]}
                 testID="title-input"
               />
             </Row>
             <Row label="Google Input Tools — type English phonetic">
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                <View style={styles.googleBadge}>
+                  <Text style={styles.googleBadgeText}>G</Text>
+                </View>
+                <Text style={styles.muted}>Live transliteration</Text>
+              </View>
               <TextInput
                 value={translitInput}
                 onChangeText={setTranslitInput}
@@ -1234,6 +1345,8 @@ function TitleSheet(props: any) {
                 placeholderTextColor={T.mute}
                 style={styles.input}
                 testID="translit-input"
+                autoCapitalize="none"
+                autoCorrect={false}
               />
               {translitLoading && <ActivityIndicator color={T.brand} style={{ marginTop: 6 }} />}
               {!translitLoading && translitSuggestions.length > 0 && (
@@ -1252,7 +1365,25 @@ function TitleSheet(props: any) {
               )}
             </Row>
             <Row label="Title font">
-              <ChipsRow items={FONTS} value={titleFont} onChange={setTitleFont} testIDPrefix="tfont" />
+              <FontPickerRow value={titleFont} onChange={setTitleFont} testIDPrefix="tfont" />
+            </Row>
+            <Row label="Title weight & style">
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Pressable
+                  onPress={() => setTitleBold(!titleBold)}
+                  style={[styles.toggleBtn, titleBold && styles.toggleBtnOn]}
+                  testID="title-bold-toggle"
+                >
+                  <Text style={[styles.toggleText, { fontWeight: "900" }, titleBold && { color: "#fff" }]}>B</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setTitleItalic(!titleItalic)}
+                  style={[styles.toggleBtn, titleItalic && styles.toggleBtnOn]}
+                  testID="title-italic-toggle"
+                >
+                  <Text style={[styles.toggleText, { fontStyle: "italic", fontWeight: "700" }, titleItalic && { color: "#fff" }]}>I</Text>
+                </Pressable>
+              </View>
             </Row>
             <Row label="Title color">
               <ColorRow value={titleColor} onChange={setTitleColor} testIDPrefix="title-color" />
@@ -1299,6 +1430,28 @@ function ChipsRow({ items, value, onChange, testIDPrefix }: { items: string[]; v
           testID={`${testIDPrefix}-${it}`}
         >
           <Text style={[styles.chipSmText, value === it && { color: "#fff" }]}>{it}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+function FontPickerRow({ value, onChange, testIDPrefix }: { value: string; onChange: (v: string) => void; testIDPrefix: string }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+      {FONTS.map((name) => (
+        <Pressable
+          key={name}
+          onPress={() => onChange(name)}
+          style={[styles.fontTile, value === name && styles.fontTileActive]}
+          testID={`${testIDPrefix}-${name}`}
+        >
+          <Text style={[{ color: T.text, fontSize: 16, fontWeight: "700", fontFamily: ff(name) }, value === name && { color: "#fff" }]} numberOfLines={1}>
+            అ Aa
+          </Text>
+          <Text style={[{ color: T.mute, fontSize: 9, marginTop: 2 }, value === name && { color: "#fff" }]} numberOfLines={1}>
+            {FONT_LABELS[name] || name}
+          </Text>
         </Pressable>
       ))}
     </ScrollView>
@@ -1553,4 +1706,39 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999,
   },
   suggText: { color: "#FFC8A4", fontSize: 14, fontWeight: "700" },
+
+  toggleBtn: {
+    width: 44, height: 44, borderRadius: 10, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center",
+  },
+  toggleBtnOn: { backgroundColor: T.brand, borderColor: T.brand },
+  toggleText: { color: T.text, fontSize: 18 },
+
+  teluguCard: {
+    flexDirection: "row", alignItems: "center", gap: 12,
+    marginHorizontal: 12, marginTop: 10, padding: 12, borderRadius: 12,
+    backgroundColor: T.surf, borderWidth: 1, borderColor: T.border,
+  },
+  teluguCardTitle: { color: T.text, fontSize: 14, fontWeight: "800" },
+  teluguCardSub: { color: T.mute, fontSize: 11, marginTop: 2 },
+
+  footerWrap: {
+    marginTop: 28, paddingVertical: 16, alignItems: "center",
+    borderTopWidth: 1, borderTopColor: T.border, marginHorizontal: 12,
+  },
+  footerTelugu: { color: T.brand, fontSize: 22, fontWeight: "900", letterSpacing: 1, textShadowColor: T.brand, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 },
+  footerLine: { color: T.mute, fontSize: 10, marginTop: 4, letterSpacing: 2 },
+
+  fontTile: {
+    minWidth: 76, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10,
+    backgroundColor: T.surf2, borderWidth: 1, borderColor: T.border,
+    alignItems: "center", justifyContent: "center", flexShrink: 0,
+  },
+  fontTileActive: { backgroundColor: T.brand, borderColor: T.brand },
+
+  googleBadge: {
+    width: 22, height: 22, borderRadius: 11, backgroundColor: "#4285F4",
+    alignItems: "center", justifyContent: "center",
+  },
+  googleBadgeText: { color: "#fff", fontWeight: "900", fontSize: 13 },
 });
