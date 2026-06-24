@@ -1,0 +1,47 @@
+{
+  "summary": "Backend testing complete for TeluguSync Pro. 10/11 pytest tests passed. Health (/api/), Projects CRUD (POST, GET list, GET by id, 404), static /api/uploads mount (404 on missing), subtitle generation endpoint (400 on non-video; 200 on small mp4 with valid shape), translit empty/whitespace handling — all PASS. One test failed: POST /api/translit/telugu with 'namaskaram' returned an empty suggestions list. Root cause is NOT a code bug — backend logs show 'litellm.BadRequestError: Budget has been exceeded! Current cost: 0.0011718, Max budget: 0.001' from the EMERGENT_LLM_KEY budget cap. The server correctly caught the exception and returned HTTP 200 with empty suggestions (graceful fallback). The same budget will affect subtitle generation; the subtitle test PASSED because cues=[] is allowed by spec and the endpoint never 500s. No MongoDB _id leakage detected on any endpoint. Static uploads served correctly via /api/uploads through the ingress. No code-level bugs found.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/translit/telugu",
+        "issue": "Endpoint cannot return real Telugu suggestions because EMERGENT_LLM_KEY budget is exhausted (Max budget: $0.001, current cost: $0.0011718). LiteLLM raises BadRequestError; server gracefully returns empty list with 200. Functionality verification therefore impossible until budget is increased/refreshed. The same exhausted budget will block /api/subtitles/generate from producing real cues (it currently returns 200 with cues=[]).",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Refresh / raise EMERGENT_LLM_KEY budget — current key has Max budget $0.001 already exceeded. Without this, Gemini transliteration and subtitle generation cannot return real content.",
+    "After budget refresh, rerun pytest backend/tests/test_telugu_sync_api.py to confirm translit returns Telugu suggestions for 'namaskaram' and subtitle generation produces non-empty Telugu cues for a real video.",
+    "Optional: have /api/translit/telugu surface upstream LLM failures via a status field (e.g. {suggestions: [], error: 'llm_unavailable'}) so the mobile UI can show a fallback message instead of silently rendering empty suggestions.",
+    "Optional: pin expo/expo-font/expo-router to versions hinted by Expo doctor (expo 54.0.35, expo-font 14.0.12, expo-router 6.0.24)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is a single 275-line file — fine for now but split into routers (subtitles, projects, translit) before it grows past ~500 lines.",
+    "ProjectIn.dict() and proj.dict() use deprecated pydantic v1 API. With pydantic v2 these still work via shim but prefer .model_dump().",
+    "Mongo writes do not deduplicate or update projects (no PUT/PATCH endpoint). If product needs editing existing projects, add an update route.",
+    "FastAPI on_event('shutdown') is deprecated; prefer lifespan handler.",
+    "EMERGENT_LLM_KEY accessed at import time — fine, but consider lazy LlmChat construction so unit tests can run without the key."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_telugu_sync_api.py (new)",
+    "/app/test_reports/pytest/pytest_results.xml (generated)",
+    "/app/test_reports/iteration_1.json (this report)"
+  ],
+  "success_rate": {"backend": "91% (10/11)", "frontend": "not tested (backend-only request)"},
+  "seed_data_creation": "Created /tmp/test_video.mp4 (1.8KB, 1s black 64x64 h264) via imageio for subtitle generation test. Created TEST_-prefixed project rows in mongo via API. No teardown of project rows (read-only validation; safe to leave).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Reuse /app/backend/tests/test_telugu_sync_api.py. The single failure (translit empty for 'namaskaram') is caused by exhausted EMERGENT_LLM_KEY budget visible in /var/log/supervisor/backend.err.log ('Budget has been exceeded!'). Once budget is refreshed, the same test should pass without code changes. Regenerate /tmp/test_video.mp4 with `python /tmp/make_video.py` (uses imageio+imageio-ffmpeg, already installed) if missing. EXPO_PUBLIC_BACKEND_URL is used (not EXPO_BACKEND_URL).",
+  "rca_of_issue": "Bug: /api/translit/telugu returns suggestions=[] for 'namaskaram'. Repro: curl -X POST $URL/api/translit/telugu -H 'Content-Type: application/json' -d '{\"text\":\"namaskaram\"}'. RCA: backend logs show LiteLLM raises BadRequestError 'Budget has been exceeded! Current cost: 0.0011718, Max budget: 0.001' on EMERGENT_LLM_KEY=sk-emergent-0B1A4FdF00839CfB2C. server.py:229 catches the exception, logs warning, and returns TranslitResponse(suggestions=[]). Mitigation: bump/replace EMERGENT_LLM_KEY budget; no code change required."
+}

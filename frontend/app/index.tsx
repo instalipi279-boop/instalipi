@@ -1,30 +1,1321 @@
-import { Text, View, StyleSheet, Image } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import { useVideoPlayer, VideoView } from "expo-video";
+import * as ImagePicker from "expo-image-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+import Slider from "@react-native-community/slider";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+const API = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
+
+// --- Theme tokens ---
+const T = {
+  bg: "#0A0B0E",
+  surf: "#16181D",
+  surf2: "#22252D",
+  text: "#F2F3F7",
+  mute: "#9CA3AF",
+  brand: "#FF4500",
+  brand2: "#FF7A40",
+  success: "#10B981",
+  warn: "#F59E0B",
+  err: "#EF4444",
+  border: "#2A2D35",
+};
+
+type Cue = { index: number; start: number; end: number; text: string };
+type Aspect =
+  | { id: "free"; label: "Free" }
+  | { id: "9:16"; label: "9:16" }
+  | { id: "1:1"; label: "1:1" }
+  | { id: "16:9"; label: "16:9" }
+  | { id: "2.39:1"; label: "Cinema" }
+  | { id: "custom"; label: "Custom" };
+
+const ASPECTS: Aspect[] = [
+  { id: "free", label: "Free" },
+  { id: "9:16", label: "9:16" },
+  { id: "1:1", label: "1:1" },
+  { id: "16:9", label: "16:9" },
+  { id: "2.39:1", label: "Cinema" },
+  { id: "custom", label: "Custom" },
+];
+
+const FONTS = ["System", "Serif", "Monospace"];
+const ANIMS = [
+  "none",
+  "fade",
+  "slide-up",
+  "bounce",
+  "shake",
+  "blur-in",
+  "zoom",
+  "flip",
+  "typewriter",
+  "neon-flicker",
+  "rainbow-shift",
+  "wave",
+];
+const EFFECTS = [
+  "none",
+  "soft-shadow",
+  "long-shadow",
+  "outline",
+  "thick-outline",
+  "neon-glow",
+  "3d-extrude",
+  "rainbow-gradient",
+  "glassy-emboss",
+];
+const WRAPS = ["wrap", "no-wrap", "balance", "pretty", "stable"];
+const ALIGNS = ["left", "center", "right"] as const;
+
+const PALETTE = [
+  "#FFFFFF",
+  "#FF4500",
+  "#FFC107",
+  "#10B981",
+  "#22D3EE",
+  "#A855F7",
+  "#EC4899",
+  "#000000",
+];
+
+const SOCIAL_PRESETS = [
+  { id: "whatsapp", label: "WhatsApp", icon: "logo-whatsapp", color: "#25D366", ratio: "9:16" },
+  { id: "reels", label: "Reels", icon: "logo-instagram", color: "#E1306C", ratio: "9:16" },
+  { id: "square", label: "Square", icon: "square-outline", color: "#A855F7", ratio: "1:1" },
+  { id: "youtube", label: "YouTube", icon: "logo-youtube", color: "#FF0000", ratio: "16:9" },
+];
+
+function fmtTs(s: number): string {
+  if (!isFinite(s) || s < 0) s = 0;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  const ms = Math.floor((s - Math.floor(s)) * 1000);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+}
+
+function cuesToSrt(cues: Cue[]): string {
+  return cues
+    .map((c, i) => `${i + 1}\n${fmtTs(c.start)} --> ${fmtTs(c.end)}\n${c.text}\n`)
+    .join("\n");
+}
+
+function teluguSyllableCount(t: string): number {
+  // approximate: count consonants (excluding viramas) + standalone vowels
+  const consonants = (t.match(/[\u0C15-\u0C39\u0C58-\u0C5A]/g) || []).length;
+  const vowels = (t.match(/[\u0C05-\u0C14\u0C60\u0C61]/g) || []).length;
+  return Math.max(1, consonants + vowels);
+}
+
+type QAEntry = {
+  index: number;
+  start: number;
+  end: number;
+  duration: number;
+  chars: number;
+  syllables: number;
+  cps: number;
+  sps: number;
+  gap_to_next: number;
+  severity: "ok" | "warn" | "bad";
+  issues: string[];
+  text: string;
+};
+
+function buildQA(cues: Cue[]): QAEntry[] {
+  return cues.map((c, i) => {
+    const next = cues[i + 1];
+    const duration = Math.max(0, c.end - c.start);
+    const chars = c.text.replace(/\s/g, "").length;
+    const syllables = teluguSyllableCount(c.text);
+    const cps = duration > 0 ? chars / duration : 0;
+    const sps = duration > 0 ? syllables / duration : 0;
+    const gap = next ? next.start - c.end : 0;
+    const issues: string[] = [];
+    if (duration < 0.6) issues.push("too short");
+    if (duration > 6) issues.push("too long");
+    if (cps > 25) issues.push("too fast");
+    if (cps > 0 && cps < 4) issues.push("too slow");
+    if (gap < 0) issues.push("overlap");
+    if (gap >= 0 && gap < 0.04 && next) issues.push("tight gap");
+    const severity: QAEntry["severity"] =
+      issues.includes("overlap") || issues.includes("too fast") || issues.includes("too long")
+        ? "bad"
+        : issues.length > 0
+        ? "warn"
+        : "ok";
+    return {
+      index: i + 1,
+      start: c.start,
+      end: c.end,
+      duration,
+      chars,
+      syllables,
+      cps: Number(cps.toFixed(2)),
+      sps: Number(sps.toFixed(2)),
+      gap_to_next: Number(gap.toFixed(2)),
+      severity,
+      issues,
+      text: c.text,
+    };
+  });
+}
+
+function qaToCsv(qa: QAEntry[]): string {
+  const header = "index,start,end,duration,chars,syllables,cps,sps,gap_to_next,severity,issues,text";
+  const rows = qa.map((q) =>
+    [
+      q.index,
+      q.start.toFixed(3),
+      q.end.toFixed(3),
+      q.duration.toFixed(3),
+      q.chars,
+      q.syllables,
+      q.cps,
+      q.sps,
+      q.gap_to_next,
+      q.severity,
+      `"${q.issues.join("|")}"`,
+      `"${q.text.replace(/"/g, '""')}"`,
+    ].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+const SAMPLE_CUE: Cue = { index: 1, start: 0, end: 3, text: "నమస్కారం, తెలుగు ఉపశీర్షికలు" };
 
 export default function Index() {
-  console.log(EXPO_PUBLIC_BACKEND_URL, "EXPO_PUBLIC_BACKEND_URL");
+  const insets = useSafeAreaInsets();
+  const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [cues, setCues] = useState<Cue[]>([]);
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+
+  const [title, setTitle] = useState("");
+  const [titleFont, setTitleFont] = useState("System");
+  const [titleColor, setTitleColor] = useState("#FFFFFF");
+
+  // style
+  const [color, setColor] = useState("#FFFFFF");
+  const [bgEnabled, setBgEnabled] = useState(true);
+  const [bgA, setBgA] = useState("#000000");
+  const [bgB, setBgB] = useState("#FF4500");
+  const [gradAngle, setGradAngle] = useState(90);
+  const [font, setFont] = useState("System");
+  const [fontSize, setFontSize] = useState(20);
+  const [blockAlign, setBlockAlign] = useState<"left" | "center" | "right">("center");
+  const [lineAlign, setLineAlign] = useState<"left" | "center" | "right">("center");
+  const [wrap, setWrap] = useState("wrap");
+  const [animation, setAnimation] = useState("fade");
+  const [effect, setEffect] = useState("soft-shadow");
+
+  // safe area overlay
+  const [aspect, setAspect] = useState<Aspect["id"]>("9:16");
+  const [customRatio, setCustomRatio] = useState("3:2");
+  const [safeMargin, setSafeMargin] = useState(5);
+
+  // playback
+  const [t, setT] = useState(0); // current time
+  const [duration, setDuration] = useState(0);
+  const [playing, setPlaying] = useState(false);
+
+  // bottom sheets / modals
+  const [showStyle, setShowStyle] = useState(false);
+  const [showTitleSheet, setShowTitleSheet] = useState(false);
+  const [showQA, setShowQA] = useState(false);
+
+  // transliteration
+  const [translitInput, setTranslitInput] = useState("");
+  const [translitSuggestions, setTranslitSuggestions] = useState<string[]>([]);
+  const [translitLoading, setTranslitLoading] = useState(false);
+
+  const player = useVideoPlayer(videoUri || "", (p) => {
+    p.muted = false;
+    p.loop = false;
+  });
+
+  // Time polling
+  useEffect(() => {
+    if (!videoUri) return;
+    const id = setInterval(() => {
+      try {
+        setT(player.currentTime || 0);
+        setDuration(player.duration || 0);
+        setPlaying(player.playing || false);
+      } catch {}
+    }, 200);
+    return () => clearInterval(id);
+  }, [videoUri, player]);
+
+  const activeCue = useMemo(() => {
+    if (!cues.length) return null;
+    return cues.find((c) => t >= c.start && t <= c.end) || null;
+  }, [cues, t]);
+
+  const previewCue = activeCue || SAMPLE_CUE;
+
+  const pickVideo = useCallback(async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setGenError("Permission required to pick a video");
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        quality: 1,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0];
+      setVideoUri(asset.uri);
+      setCues([]);
+      setGenError(null);
+    } catch (e: any) {
+      setGenError(e?.message || "Pick failed");
+    }
+  }, []);
+
+  const generate = useCallback(async () => {
+    if (!videoUri) return;
+    setGenerating(true);
+    setGenError(null);
+    try {
+      const form = new FormData();
+      const fileName = videoUri.split("/").pop() || "video.mp4";
+      const ext = fileName.split(".").pop()?.toLowerCase() || "mp4";
+      const mime = ext === "mov" ? "video/quicktime" : `video/${ext === "m4v" ? "mp4" : ext}`;
+
+      if (Platform.OS === "web") {
+        const r = await fetch(videoUri);
+        const blob = await r.blob();
+        form.append("file", blob, fileName);
+      } else {
+        // @ts-ignore RN FormData file shape
+        form.append("file", { uri: videoUri, name: fileName, type: mime });
+      }
+
+      const r = await fetch(`${API}/subtitles/generate`, {
+        method: "POST",
+        body: form,
+      });
+      if (!r.ok) {
+        const txt = await r.text();
+        throw new Error(`HTTP ${r.status}: ${txt.slice(0, 200)}`);
+      }
+      const data = await r.json();
+      setCues(data.cues || []);
+      if (!data.cues || data.cues.length === 0) {
+        setGenError("No subtitles detected. Try another video.");
+      }
+    } catch (e: any) {
+      setGenError(e?.message || "Generation failed");
+    } finally {
+      setGenerating(false);
+    }
+  }, [videoUri]);
+
+  const askTranslit = useCallback(async (text: string) => {
+    if (!text.trim()) {
+      setTranslitSuggestions([]);
+      return;
+    }
+    setTranslitLoading(true);
+    try {
+      const r = await fetch(`${API}/translit/telugu`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const data = await r.json();
+      setTranslitSuggestions(data.suggestions || []);
+    } catch {
+      setTranslitSuggestions([]);
+    } finally {
+      setTranslitLoading(false);
+    }
+  }, []);
+
+  const exportFile = useCallback(
+    async (name: string, content: string, mime: string) => {
+      try {
+        if (Platform.OS === "web") {
+          const blob = new Blob([content], { type: mime });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = name;
+          a.click();
+          URL.revokeObjectURL(url);
+          return;
+        }
+        const path = `${FileSystem.cacheDirectory}${name}`;
+        await FileSystem.writeAsStringAsync(path, content);
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(path, { mimeType: mime });
+        }
+      } catch (e: any) {
+        setGenError(`Export failed: ${e?.message || e}`);
+      }
+    },
+    [],
+  );
+
+  const qa = useMemo(() => buildQA(cues), [cues]);
+
+  const aspectRatio = useMemo(() => {
+    if (aspect === "free") return null;
+    if (aspect === "custom") {
+      const parts = customRatio.replace(/\s/g, "").split(":");
+      if (parts.length === 2) {
+        const a = parseFloat(parts[0]);
+        const b = parseFloat(parts[1]);
+        if (a > 0 && b > 0) return a / b;
+      }
+      const n = parseFloat(customRatio);
+      if (n > 0) return n;
+      return null;
+    }
+    const [a, b] = aspect.split(":").map(Number);
+    return a / b;
+  }, [aspect, customRatio]);
+
+  // Compute letterbox box inside the preview container
+  const PREVIEW_HEIGHT = 360;
+  const PREVIEW_WIDTH_FRAC = 1;
+  const safeBox = useMemo(() => {
+    // container has aspect 16/9-ish wide; we'll measure dynamically via fixed width
+    // We'll compute as percentages so layout adapts.
+    if (!aspectRatio) {
+      return { left: 0, right: 0, top: 0, bottom: 0, label: "Free" };
+    }
+    // assume container ratio
+    return { ratio: aspectRatio };
+  }, [aspectRatio]);
+
+  // Preview container measure
+  const [previewW, setPreviewW] = useState(0);
+  const [previewH, setPreviewH] = useState(0);
+
+  const frame = useMemo(() => {
+    if (!previewW || !previewH) return null;
+    if (!aspectRatio) return { x: 0, y: 0, w: previewW, h: previewH };
+    const containerRatio = previewW / previewH;
+    let w = previewW;
+    let h = previewH;
+    if (containerRatio > aspectRatio) {
+      h = previewH;
+      w = h * aspectRatio;
+    } else {
+      w = previewW;
+      h = w / aspectRatio;
+    }
+    return { x: (previewW - w) / 2, y: (previewH - h) / 2, w, h };
+  }, [aspectRatio, previewW, previewH]);
+
+  const safeArea = useMemo(() => {
+    if (!frame) return null;
+    const m = safeMargin / 100;
+    return {
+      x: frame.x + frame.w * m,
+      y: frame.y + frame.h * m,
+      w: frame.w * (1 - 2 * m),
+      h: frame.h * (1 - 2 * m),
+    };
+  }, [frame, safeMargin]);
+
+  const effectStyle = useMemo((): any => {
+    switch (effect) {
+      case "soft-shadow":
+        return { textShadowColor: "rgba(0,0,0,0.7)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 4 };
+      case "long-shadow":
+        return { textShadowColor: "rgba(0,0,0,0.9)", textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 };
+      case "outline":
+        return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 2 };
+      case "thick-outline":
+        return { textShadowColor: "#000", textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
+      case "neon-glow":
+        return { textShadowColor: T.brand, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 12 };
+      case "3d-extrude":
+        return { textShadowColor: "#666", textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 };
+      case "glassy-emboss":
+        return { textShadowColor: "rgba(255,255,255,0.4)", textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 2 };
+      default:
+        return {};
+    }
+  }, [effect]);
+
+  // Animation pulse — simple opacity flicker for "animation" indicator
+  const [pulse, setPulse] = useState(1);
+  useEffect(() => {
+    if (animation === "none") return;
+    let v = 1;
+    const id = setInterval(() => {
+      v = animation === "neon-flicker" ? (Math.random() * 0.5 + 0.5) : 1;
+      setPulse(v);
+    }, 200);
+    return () => clearInterval(id);
+  }, [animation]);
 
   return (
-    <View style={styles.container}>
-      <Image
-        source={require("../assets/images/app-image.png")}
-        style={styles.image}
+    <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
+      <View style={styles.header} testID="app-header">
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={styles.logoBadge}>
+            <MaterialCommunityIcons name="closed-caption-outline" size={18} color={T.brand} />
+          </View>
+          <View>
+            <Text style={styles.headerTitle}>TeluguSync Pro</Text>
+            <Text style={styles.headerSub}>తెలుగు subtitle studio</Text>
+          </View>
+        </View>
+        <Pressable
+          onPress={pickVideo}
+          style={({ pressed }) => [styles.headerCta, { opacity: pressed ? 0.8 : 1 }]}
+          testID="header-upload-btn"
+        >
+          <Ionicons name="cloud-upload-outline" size={16} color="#fff" />
+          <Text style={styles.headerCtaText}>Upload</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
+        {/* Preview */}
+        <View
+          style={[styles.previewWrap, { height: PREVIEW_HEIGHT }]}
+          onLayout={(e) => {
+            setPreviewW(e.nativeEvent.layout.width);
+            setPreviewH(e.nativeEvent.layout.height);
+          }}
+          testID="preview-area"
+        >
+          {videoUri ? (
+            <VideoView
+              style={StyleSheet.absoluteFill}
+              player={player}
+              contentFit="cover"
+              nativeControls={false}
+            />
+          ) : (
+            <LinearGradient
+              colors={["#1a1d24", "#0A0B0E"]}
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+
+          {/* Letterbox dim */}
+          {frame && aspectRatio && (
+            <>
+              {/* top dim */}
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: "100%",
+                  height: frame.y,
+                  backgroundColor: "rgba(0,0,0,0.75)",
+                }}
+              />
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  bottom: 0,
+                  width: "100%",
+                  height: previewH - frame.y - frame.h,
+                  backgroundColor: "rgba(0,0,0,0.75)",
+                }}
+              />
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  top: frame.y,
+                  left: 0,
+                  width: frame.x,
+                  height: frame.h,
+                  backgroundColor: "rgba(0,0,0,0.75)",
+                }}
+              />
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  top: frame.y,
+                  right: 0,
+                  width: previewW - frame.x - frame.w,
+                  height: frame.h,
+                  backgroundColor: "rgba(0,0,0,0.75)",
+                }}
+              />
+
+              {/* amber frame ring */}
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: frame.x,
+                  top: frame.y,
+                  width: frame.w,
+                  height: frame.h,
+                  borderWidth: 1.5,
+                  borderColor: T.warn,
+                }}
+              />
+            </>
+          )}
+
+          {/* safe area dashed */}
+          {safeArea && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: safeArea.x,
+                top: safeArea.y,
+                width: safeArea.w,
+                height: safeArea.h,
+                borderWidth: 1,
+                borderColor: T.success,
+                borderStyle: "dashed",
+              }}
+            />
+          )}
+
+          {/* Title burn-in */}
+          {!!title && safeArea && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: safeArea.x,
+                top: safeArea.y + 6,
+                width: safeArea.w,
+                alignItems: blockAlign === "left" ? "flex-start" : blockAlign === "right" ? "flex-end" : "center",
+              }}
+            >
+              <Text
+                numberOfLines={2}
+                style={[
+                  {
+                    color: titleColor,
+                    fontFamily: titleFont === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : titleFont === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                    fontSize: 22,
+                    fontWeight: "800",
+                    textAlign: lineAlign,
+                    maxWidth: safeArea.w,
+                  },
+                  effectStyle,
+                ]}
+                testID="title-burnin"
+              >
+                {title}
+              </Text>
+            </View>
+          )}
+
+          {/* Subtitle cue */}
+          {safeArea && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: safeArea.x,
+                top: safeArea.y,
+                width: safeArea.w,
+                height: safeArea.h,
+                justifyContent: "flex-end",
+                alignItems: blockAlign === "left" ? "flex-start" : blockAlign === "right" ? "flex-end" : "center",
+                opacity: pulse,
+              }}
+            >
+              <View
+                style={{
+                  maxWidth: safeArea.w,
+                  borderRadius: 8,
+                  overflow: "hidden",
+                }}
+              >
+                {bgEnabled ? (
+                  <LinearGradient
+                    colors={[bgA, bgB]}
+                    start={{ x: 0, y: 0 }}
+                    end={{
+                      x: Math.cos(((gradAngle - 90) * Math.PI) / 180) * 0.5 + 0.5,
+                      y: Math.sin(((gradAngle - 90) * Math.PI) / 180) * 0.5 + 0.5,
+                    }}
+                    style={{ paddingHorizontal: 10, paddingVertical: 6 }}
+                  >
+                    <Text
+                      numberOfLines={wrap === "no-wrap" ? 1 : 3}
+                      style={[
+                        {
+                          color,
+                          fontSize,
+                          fontWeight: "700",
+                          textAlign: lineAlign,
+                          fontFamily: font === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : font === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                        },
+                        effectStyle,
+                      ]}
+                      testID="subtitle-text"
+                    >
+                      {previewCue.text}
+                    </Text>
+                  </LinearGradient>
+                ) : (
+                  <View style={{ paddingHorizontal: 10, paddingVertical: 6 }}>
+                    <Text
+                      numberOfLines={wrap === "no-wrap" ? 1 : 3}
+                      style={[
+                        {
+                          color,
+                          fontSize,
+                          fontWeight: "700",
+                          textAlign: lineAlign,
+                          fontFamily: font === "Serif" ? Platform.select({ ios: "Times New Roman", default: "serif" }) : font === "Monospace" ? Platform.select({ ios: "Courier", default: "monospace" }) : undefined,
+                        },
+                        effectStyle,
+                      ]}
+                      testID="subtitle-text-nobg"
+                    >
+                      {previewCue.text}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Playback controls */}
+        <View style={styles.transport}>
+          <Pressable
+            onPress={() => {
+              if (!videoUri) return;
+              if (playing) player.pause();
+              else player.play();
+            }}
+            style={({ pressed }) => [styles.playBtn, { opacity: pressed ? 0.8 : 1, backgroundColor: videoUri ? T.brand : T.surf2 }]}
+            testID="play-btn"
+          >
+            <Ionicons name={playing ? "pause" : "play"} size={18} color="#fff" />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Slider
+              minimumValue={0}
+              maximumValue={Math.max(duration, 0.001)}
+              value={t}
+              onSlidingComplete={(v) => {
+                if (!videoUri) return;
+                try { player.currentTime = v; } catch {}
+              }}
+              minimumTrackTintColor={T.brand}
+              maximumTrackTintColor={T.surf2}
+              thumbTintColor={T.brand}
+              testID="timeline-slider"
+            />
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <Text style={styles.tsText}>{fmtTs(t).slice(0, 8)}</Text>
+              <Text style={styles.tsText}>{fmtTs(duration).slice(0, 8)}</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Action row */}
+        <View style={styles.actionRow}>
+          <Pressable
+            onPress={generate}
+            disabled={!videoUri || generating}
+            style={({ pressed }) => [styles.primaryBtn, { opacity: !videoUri || generating ? 0.5 : pressed ? 0.85 : 1 }]}
+            testID="generate-btn"
+          >
+            {generating ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <>
+                <MaterialCommunityIcons name="auto-fix" size={18} color="#fff" />
+                <Text style={styles.primaryBtnText}>Generate Telugu Subtitles</Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+
+        {!!genError && (
+          <View style={styles.errorBox} testID="gen-error">
+            <Text style={styles.errorText}>{genError}</Text>
+          </View>
+        )}
+
+        {/* Chip rows */}
+        <Text style={styles.sectionLabel}>Safe-area frame</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+        >
+          {ASPECTS.map((a) => (
+            <Pressable
+              key={a.id}
+              onPress={() => setAspect(a.id)}
+              style={[styles.chip, aspect === a.id && styles.chipActive]}
+              testID={`aspect-${a.id}`}
+            >
+              <Text style={[styles.chipText, aspect === a.id && styles.chipTextActive]}>{a.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {aspect === "custom" && (
+          <View style={styles.customRow}>
+            <Text style={styles.muted}>Ratio</Text>
+            <TextInput
+              value={customRatio}
+              onChangeText={setCustomRatio}
+              placeholder="3:2"
+              placeholderTextColor={T.mute}
+              style={styles.input}
+              testID="custom-ratio-input"
+            />
+            <Text style={styles.muted}>Safe % {safeMargin}</Text>
+            <Slider
+              style={{ flex: 1 }}
+              minimumValue={0}
+              maximumValue={20}
+              step={1}
+              value={safeMargin}
+              onValueChange={setSafeMargin}
+              minimumTrackTintColor={T.brand}
+              maximumTrackTintColor={T.surf2}
+              thumbTintColor={T.brand}
+              testID="safe-margin-slider"
+            />
+          </View>
+        )}
+
+        {/* Quick controls */}
+        <View style={styles.quickRow}>
+          <Pressable style={styles.quickBtn} onPress={() => setShowStyle(true)} testID="open-style-sheet">
+            <MaterialCommunityIcons name="palette" size={16} color={T.text} />
+            <Text style={styles.quickText}>Style</Text>
+          </Pressable>
+          <Pressable style={styles.quickBtn} onPress={() => setShowTitleSheet(true)} testID="open-title-sheet">
+            <MaterialCommunityIcons name="format-title" size={16} color={T.text} />
+            <Text style={styles.quickText}>Title</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.quickBtn, showQA && { borderColor: T.brand }]}
+            onPress={() => setShowQA((v) => !v)}
+            testID="toggle-qa"
+          >
+            <MaterialCommunityIcons name="wave" size={16} color={showQA ? T.brand : T.text} />
+            <Text style={[styles.quickText, showQA && { color: T.brand }]}>Lip-sync QA</Text>
+          </Pressable>
+        </View>
+
+        {/* Export row */}
+        <Text style={styles.sectionLabel}>Export</Text>
+        <View style={styles.exportRow}>
+          <Pressable
+            style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
+            disabled={cues.length === 0}
+            onPress={() => exportFile("subtitles.srt", cuesToSrt(cues), "application/x-subrip")}
+            testID="export-srt-btn"
+          >
+            <Text style={styles.exportText}>.SRT</Text>
+          </Pressable>
+          {showQA && (
+            <>
+              <Pressable
+                style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
+                disabled={cues.length === 0}
+                onPress={() => exportFile("lipsync_qa.json", JSON.stringify(qa, null, 2), "application/json")}
+                testID="export-json-btn"
+              >
+                <Text style={styles.exportText}>JSON</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
+                disabled={cues.length === 0}
+                onPress={() => exportFile("lipsync_qa.csv", qaToCsv(qa), "text/csv")}
+                testID="export-csv-btn"
+              >
+                <Text style={styles.exportText}>CSV</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+
+        {/* QA strip */}
+        {showQA && qa.length > 0 && (
+          <View style={styles.qaWrap} testID="qa-strip">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {qa.map((q) => {
+                const c = q.severity === "ok" ? T.success : q.severity === "warn" ? T.warn : T.err;
+                const active = activeCue && activeCue.index === q.index;
+                return (
+                  <Pressable
+                    key={q.index}
+                    onPress={() => {
+                      try { player.currentTime = q.start; } catch {}
+                    }}
+                    style={[
+                      styles.qaBlock,
+                      { borderColor: c, backgroundColor: c + "22" },
+                      active && { borderWidth: 2 },
+                    ]}
+                    testID={`qa-block-${q.index}`}
+                  >
+                    <Text style={[styles.qaIdx, { color: c }]}>#{q.index}</Text>
+                    <View style={{ flexDirection: "row", marginVertical: 2 }}>
+                      {Array.from({ length: Math.min(q.syllables, 12) }).map((_, i) => (
+                        <View key={i} style={{ width: 3, height: 8, marginRight: 1, backgroundColor: c }} />
+                      ))}
+                    </View>
+                    <Text style={styles.qaMeta}>{q.duration.toFixed(1)}s</Text>
+                    <Text style={styles.qaMeta}>{q.cps.toFixed(1)} cps</Text>
+                    {q.issues.length > 0 && (
+                      <Text style={[styles.qaMeta, { color: c }]} numberOfLines={1}>
+                        {q.issues.join(", ")}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Cues list */}
+        {cues.length > 0 && (
+          <View style={styles.cuesList} testID="cues-list">
+            <Text style={styles.sectionLabel}>Cues ({cues.length})</Text>
+            {cues.map((c) => (
+              <Pressable
+                key={c.index}
+                onPress={() => { try { player.currentTime = c.start; } catch {} }}
+                style={[styles.cueRow, activeCue?.index === c.index && { borderColor: T.brand }]}
+                testID={`cue-row-${c.index}`}
+              >
+                <Text style={styles.cueTime}>
+                  {fmtTs(c.start).slice(3, 8)} → {fmtTs(c.end).slice(3, 8)}
+                </Text>
+                <Text style={styles.cueText}>{c.text}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {/* Share row */}
+        <Text style={styles.sectionLabel}>Share preset</Text>
+        <View style={styles.shareRow}>
+          {SOCIAL_PRESETS.map((p) => (
+            <Pressable
+              key={p.id}
+              onPress={() => setAspect(p.ratio as any)}
+              style={[styles.shareBtn, { borderColor: p.color + "55" }]}
+              testID={`share-${p.id}`}
+            >
+              <Ionicons name={p.icon as any} size={20} color={p.color} />
+              <Text style={styles.shareText}>{p.label}</Text>
+              <Text style={styles.shareSub}>{p.ratio}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+
+      {/* Style Modal */}
+      <StyleSheet_Modal
+        visible={showStyle}
+        onClose={() => setShowStyle(false)}
+        color={color}
+        setColor={setColor}
+        bgEnabled={bgEnabled}
+        setBgEnabled={setBgEnabled}
+        bgA={bgA}
+        setBgA={setBgA}
+        bgB={bgB}
+        setBgB={setBgB}
+        gradAngle={gradAngle}
+        setGradAngle={setGradAngle}
+        font={font}
+        setFont={setFont}
+        fontSize={fontSize}
+        setFontSize={setFontSize}
+        blockAlign={blockAlign}
+        setBlockAlign={setBlockAlign}
+        lineAlign={lineAlign}
+        setLineAlign={setLineAlign}
+        wrap={wrap}
+        setWrap={setWrap}
+        animation={animation}
+        setAnimation={setAnimation}
+        effect={effect}
+        setEffect={setEffect}
       />
+
+      {/* Title Modal */}
+      <TitleSheet
+        visible={showTitleSheet}
+        onClose={() => setShowTitleSheet(false)}
+        title={title}
+        setTitle={setTitle}
+        titleFont={titleFont}
+        setTitleFont={setTitleFont}
+        titleColor={titleColor}
+        setTitleColor={setTitleColor}
+        translitInput={translitInput}
+        setTranslitInput={(v) => {
+          setTranslitInput(v);
+          askTranslit(v);
+        }}
+        translitSuggestions={translitSuggestions}
+        translitLoading={translitLoading}
+        applySuggestion={(s) => setTitle((title + " " + s).trim())}
+      />
+    </SafeAreaView>
+  );
+}
+
+// --- Style modal component ---
+function StyleSheet_Modal(props: any) {
+  const {
+    visible, onClose, color, setColor, bgEnabled, setBgEnabled, bgA, setBgA, bgB, setBgB,
+    gradAngle, setGradAngle, font, setFont, fontSize, setFontSize,
+    blockAlign, setBlockAlign, lineAlign, setLineAlign, wrap, setWrap, animation, setAnimation, effect, setEffect,
+  } = props;
+  const [pickerFor, setPickerFor] = useState<null | "color" | "bgA" | "bgB">(null);
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.modalBg}>
+        <View style={styles.modalCard} testID="style-sheet">
+          <View style={styles.modalHead}>
+            <Text style={styles.modalTitle}>Subtitle Style</Text>
+            <Pressable onPress={onClose} testID="close-style-sheet">
+              <Ionicons name="close" size={22} color={T.text} />
+            </Pressable>
+          </View>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <Row label="Text color">
+              <ColorRow value={color} onChange={setColor} testIDPrefix="text-color" />
+            </Row>
+
+            <Row label="Background">
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={styles.muted}>Gradient bg</Text>
+                <Switch value={bgEnabled} onValueChange={setBgEnabled} testID="bg-switch" />
+              </View>
+            </Row>
+            {bgEnabled && (
+              <>
+                <Row label="Gradient color A">
+                  <ColorRow value={bgA} onChange={setBgA} testIDPrefix="bgA" />
+                </Row>
+                <Row label="Gradient color B">
+                  <ColorRow value={bgB} onChange={setBgB} testIDPrefix="bgB" />
+                </Row>
+                <Row label={`Angle ${gradAngle}°`}>
+                  <Slider
+                    minimumValue={0}
+                    maximumValue={360}
+                    step={5}
+                    value={gradAngle}
+                    onValueChange={setGradAngle}
+                    minimumTrackTintColor={T.brand}
+                    maximumTrackTintColor={T.surf2}
+                    thumbTintColor={T.brand}
+                    testID="angle-slider"
+                  />
+                </Row>
+              </>
+            )}
+
+            <Row label="Font">
+              <ChipsRow items={FONTS} value={font} onChange={setFont} testIDPrefix="font" />
+            </Row>
+            <Row label={`Size ${fontSize}`}>
+              <Slider
+                minimumValue={12}
+                maximumValue={36}
+                step={1}
+                value={fontSize}
+                onValueChange={setFontSize}
+                minimumTrackTintColor={T.brand}
+                maximumTrackTintColor={T.surf2}
+                thumbTintColor={T.brand}
+                testID="size-slider"
+              />
+            </Row>
+
+            <Row label="Block alignment">
+              <ChipsRow items={ALIGNS as any} value={blockAlign} onChange={setBlockAlign} testIDPrefix="block-align" />
+            </Row>
+            <Row label="Line alignment">
+              <ChipsRow items={ALIGNS as any} value={lineAlign} onChange={setLineAlign} testIDPrefix="line-align" />
+            </Row>
+            <Row label="Wrap">
+              <ChipsRow items={WRAPS} value={wrap} onChange={setWrap} testIDPrefix="wrap" />
+            </Row>
+            <Row label="Animation">
+              <ChipsRow items={ANIMS} value={animation} onChange={setAnimation} testIDPrefix="anim" />
+            </Row>
+            <Row label="Text effect">
+              <ChipsRow items={EFFECTS} value={effect} onChange={setEffect} testIDPrefix="effect" />
+            </Row>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function TitleSheet(props: any) {
+  const { visible, onClose, title, setTitle, titleFont, setTitleFont, titleColor, setTitleColor, translitInput, setTranslitInput, translitSuggestions, translitLoading, applySuggestion } = props;
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={styles.modalBg}>
+        <View style={styles.modalCard} testID="title-sheet">
+          <View style={styles.modalHead}>
+            <Text style={styles.modalTitle}>Custom Telugu Title</Text>
+            <Pressable onPress={onClose} testID="close-title-sheet">
+              <Ionicons name="close" size={22} color={T.text} />
+            </Pressable>
+          </View>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <Row label="Title (తెలుగు)">
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder="మీ శీర్షిక"
+                placeholderTextColor={T.mute}
+                style={[styles.input, { fontSize: 18 }]}
+                testID="title-input"
+              />
+            </Row>
+            <Row label="Google Input Tools — type English phonetic">
+              <TextInput
+                value={translitInput}
+                onChangeText={setTranslitInput}
+                placeholder="e.g. namaskaram"
+                placeholderTextColor={T.mute}
+                style={styles.input}
+                testID="translit-input"
+              />
+              {translitLoading && <ActivityIndicator color={T.brand} style={{ marginTop: 6 }} />}
+              {!translitLoading && translitSuggestions.length > 0 && (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                  {translitSuggestions.map((s: string, i: number) => (
+                    <Pressable
+                      key={i}
+                      onPress={() => applySuggestion(s)}
+                      style={styles.suggChip}
+                      testID={`translit-sugg-${i}`}
+                    >
+                      <Text style={styles.suggText}>{s}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </Row>
+            <Row label="Title font">
+              <ChipsRow items={FONTS} value={titleFont} onChange={setTitleFont} testIDPrefix="tfont" />
+            </Row>
+            <Row label="Title color">
+              <ColorRow value={titleColor} onChange={setTitleColor} testIDPrefix="title-color" />
+            </Row>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      {children}
     </View>
   );
 }
 
+function ColorRow({ value, onChange, testIDPrefix }: { value: string; onChange: (v: string) => void; testIDPrefix: string }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      {PALETTE.map((c) => (
+        <Pressable
+          key={c}
+          onPress={() => onChange(c)}
+          style={[styles.swatch, { backgroundColor: c, borderColor: value === c ? T.brand : T.border }]}
+          testID={`${testIDPrefix}-swatch-${c}`}
+        />
+      ))}
+    </ScrollView>
+  );
+}
+
+function ChipsRow({ items, value, onChange, testIDPrefix }: { items: string[]; value: string; onChange: (v: any) => void; testIDPrefix: string }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+      {items.map((it) => (
+        <Pressable
+          key={it}
+          onPress={() => onChange(it)}
+          style={[styles.chipSm, value === it && styles.chipSmActive]}
+          testID={`${testIDPrefix}-${it}`}
+        >
+          <Text style={[styles.chipSmText, value === it && { color: "#fff" }]}>{it}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#0c0c0c",
+  root: { flex: 1, backgroundColor: T.bg },
+  header: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 1,
+    borderBottomColor: T.border,
   },
-  image: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
+  logoBadge: {
+    width: 34, height: 34, borderRadius: 8, backgroundColor: "#33160A",
+    alignItems: "center", justifyContent: "center",
   },
+  headerTitle: { color: T.text, fontSize: 16, fontWeight: "800", letterSpacing: 0.3 },
+  headerSub: { color: T.mute, fontSize: 11 },
+  headerCta: {
+    backgroundColor: T.brand, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999,
+    flexDirection: "row", alignItems: "center", gap: 6,
+  },
+  headerCtaText: { color: "#fff", fontWeight: "700", fontSize: 13 },
+
+  previewWrap: {
+    margin: 12, borderRadius: 12, overflow: "hidden",
+    backgroundColor: "#000", borderWidth: 1, borderColor: T.border,
+  },
+
+  transport: {
+    flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 10,
+  },
+  playBtn: {
+    width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center",
+  },
+  tsText: { color: T.mute, fontSize: 10, fontVariant: ["tabular-nums"] },
+
+  actionRow: { paddingHorizontal: 12, marginTop: 8 },
+  primaryBtn: {
+    backgroundColor: T.brand, borderRadius: 10, height: 48,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+  },
+  primaryBtnText: { color: "#fff", fontWeight: "800", fontSize: 14 },
+
+  errorBox: { backgroundColor: "#3F0F0F", borderColor: T.err, borderWidth: 1, marginHorizontal: 12, marginTop: 8, padding: 10, borderRadius: 8 },
+  errorText: { color: T.err, fontSize: 12 },
+
+  sectionLabel: { color: T.mute, fontSize: 11, paddingHorizontal: 16, marginTop: 18, marginBottom: 8, letterSpacing: 1, textTransform: "uppercase" },
+
+  chipRow: { paddingHorizontal: 12, gap: 8 },
+  chip: {
+    height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: T.surf,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center", flexShrink: 0,
+  },
+  chipActive: { backgroundColor: T.brand, borderColor: T.brand },
+  chipText: { color: T.text, fontSize: 12, fontWeight: "600" },
+  chipTextActive: { color: "#fff" },
+
+  customRow: {
+    marginHorizontal: 12, marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: T.surf,
+    flexDirection: "row", alignItems: "center", gap: 8,
+  },
+  muted: { color: T.mute, fontSize: 11 },
+  input: {
+    backgroundColor: T.surf2, color: T.text, paddingHorizontal: 10, paddingVertical: 8,
+    borderRadius: 6, minWidth: 70, fontSize: 13, borderWidth: 1, borderColor: T.border,
+  },
+
+  quickRow: { flexDirection: "row", paddingHorizontal: 12, gap: 8, marginTop: 12 },
+  quickBtn: {
+    flex: 1, height: 44, borderRadius: 10, backgroundColor: T.surf,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 6,
+  },
+  quickText: { color: T.text, fontSize: 12, fontWeight: "600" },
+
+  exportRow: { paddingHorizontal: 12, flexDirection: "row", gap: 8 },
+  exportBtn: {
+    paddingHorizontal: 14, height: 38, borderRadius: 8, backgroundColor: T.surf2,
+    alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: T.border,
+  },
+  exportText: { color: T.text, fontWeight: "700", fontSize: 12 },
+
+  qaWrap: {
+    marginHorizontal: 12, marginTop: 8, padding: 8, borderRadius: 10, backgroundColor: T.surf,
+    borderWidth: 1, borderColor: T.border,
+  },
+  qaBlock: {
+    width: 110, padding: 8, marginRight: 8, borderRadius: 8, borderWidth: 1,
+  },
+  qaIdx: { fontSize: 11, fontWeight: "800" },
+  qaMeta: { color: T.mute, fontSize: 10 },
+
+  cuesList: { paddingHorizontal: 12, marginTop: 6 },
+  cueRow: {
+    backgroundColor: T.surf, borderWidth: 1, borderColor: T.border, padding: 10, borderRadius: 8, marginBottom: 6,
+  },
+  cueTime: { color: T.mute, fontSize: 10, fontVariant: ["tabular-nums"], marginBottom: 4 },
+  cueText: { color: T.text, fontSize: 14 },
+
+  shareRow: { paddingHorizontal: 12, flexDirection: "row", gap: 8 },
+  shareBtn: {
+    flex: 1, alignItems: "center", justifyContent: "center", padding: 10, borderRadius: 10,
+    backgroundColor: T.surf, borderWidth: 1,
+  },
+  shareText: { color: T.text, fontSize: 11, fontWeight: "700", marginTop: 4 },
+  shareSub: { color: T.mute, fontSize: 9 },
+
+  modalBg: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" },
+  modalCard: {
+    backgroundColor: T.surf, borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    padding: 16, maxHeight: "85%",
+  },
+  modalHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
+  modalTitle: { color: T.text, fontSize: 16, fontWeight: "800" },
+  rowLabel: { color: T.mute, fontSize: 11, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.8 },
+
+  swatch: { width: 30, height: 30, borderRadius: 6, borderWidth: 2 },
+  chipSm: {
+    height: 32, paddingHorizontal: 12, borderRadius: 999, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border, alignItems: "center", justifyContent: "center",
+  },
+  chipSmActive: { backgroundColor: T.brand, borderColor: T.brand },
+  chipSmText: { color: T.text, fontSize: 11, fontWeight: "600" },
+
+  suggChip: {
+    backgroundColor: T.brand + "22", borderWidth: 1, borderColor: T.brand,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999,
+  },
+  suggText: { color: "#FFC8A4", fontSize: 14, fontWeight: "700" },
 });
