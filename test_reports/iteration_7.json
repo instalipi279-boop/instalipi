@@ -1,0 +1,31 @@
+{
+  "summary": "Iteration 7 (frontend-only) — Subtitle edit + autosave + download resolution. ALL 9 core flows PASS on https://subtitle-sync-pro.preview.emergentagent.com at 390x844 viewport. App boots cleanly (header, neon-hero, upload, footer, resolution-row all render). Resolution chip row shows Auto/1080/720/480/Original; tapping res-720 activates it (bg=rgb(255,69,0)) and deactivates Auto. autosave-badge appears in header ~1s after tapping quick-style-karaoke. Persistence verified by page.reload(): res-720 remains active (orange) and subtitle text color persists as karaoke yellow rgb(250,204,21) = #FACC15. Seeded 2 Telugu cues via localStorage double-stringify -> both cue-row-1 and cue-row-2 render. Cue edit happy path: tap cue-edit-1 -> cue-input-1 appears -> fill 'మొదటి పంక్తి' -> tap cue-save-1 -> text updates correctly. Cue add: cue-add-1 inserts a new row with 'కొత్త పంక్తి' starting at end of cue 1 (00:03 -> 00:05). Cue delete: cue-delete-2 removes the row. Cue cancel: edit + cancel preserves original text (no leakage). .SRT export click produced no console errors. Regression: all existing testIDs (header-upload-btn, generate-btn, open-style-sheet, open-title-sheet, toggle-qa, aspect-9:16, fit-contain, speed-1x, footer, quick-style-cinematic) remain visible. Storage util correctly writes JSON.stringify(JSON.stringify(payload)) to localStorage under 'tg_autosave_v1'. No red screen, no page errors. Minor: deprecation warnings detected in console — 'textShadow*' style props and props.pointerEvents are deprecated in current RN web — these are warnings only, not errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "Subtitle/Title text & neon hero", "issue": "Uses deprecated textShadow* style props. RN web warns: '\"textShadow*\" style props are deprecated. Use \"textShadow\".' Reference: /app/frontend/app/index.tsx effectStyleFor() lines ~1723-1741 and inline hero textShadowColor/Offset/Radius at lines ~713-731."},
+      {"component": "Letterbox/safe-area overlay Views", "issue": "Uses deprecated prop pointerEvents=\"none\" as a JSX prop. RN web warns: 'props.pointerEvents is deprecated. Use style.pointerEvents'. Reference: /app/frontend/app/index.tsx letterbox/safe-area/title/subtitle overlays at lines ~744-867."}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_7.json"],
+  "action_items": [
+    "Migrate textShadowColor/textShadowOffset/textShadowRadius in effectStyleFor() and hero text to consolidated textShadow shorthand to silence RN deprecation warnings.",
+    "Replace JSX prop pointerEvents=\"none\" with style={{ pointerEvents: 'none' }} on the letterbox dim/frame, safe-area dashed, title burn-in, and subtitle cue container Views in /app/frontend/app/index.tsx."
+  ],
+  "critical_code_review_comments": [
+    "Autosave write path correctly serializes payload (JSON.stringify) before storage.setItem (which itself JSON.stringifies) — confirmed by inspecting localStorage value matches double-stringified shape.",
+    "Hydration effect is gated by `hydrated` flag preventing first-write race; debounced 500ms timeout is well-implemented.",
+    "Cue add/delete reindexes via map((c,i) => ({...c, index: i+1})) — correct and consistent.",
+    "Edit/cancel uses local editDraft state — cancel does not invoke updateCueText so original is preserved (verified)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only)", "frontend": "100% (9/9 core flows)"},
+  "seed_data_creation": "Seeded cues via localStorage.setItem('tg_autosave_v1', JSON.stringify(JSON.stringify({cues:[{...నమస్కారం},{...తెలుగు ఉపశీర్షికలు}]}))) then page.reload() — both rows hydrated correctly.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "All Iter-7 acceptance flows verified on web preview. Two RN web deprecation warnings remain (textShadow*, pointerEvents prop) — non-blocking. AsyncStorage on web maps directly to localStorage with the raw key 'tg_autosave_v1' (no prefix). To seed, double-JSON-stringify because storage.setItem does its own JSON.stringify on top of the payload (which is itself already a JSON string from app code).",
+  "rca_of_issue": "n/a — no bugs reproduced; all feature acceptance criteria from the review request passed."
+}

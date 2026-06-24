@@ -21,8 +21,10 @@ import Slider from "@react-native-community/slider";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { useTeluguFonts } from "@/src/hooks/use-telugu-fonts";
+import { storage } from "@/src/utils/storage";
 
 const API = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
+const AUTOSAVE_KEY = "tg_autosave_v1";
 
 function ff(name: string): any {
   if (name === "System") return undefined;
@@ -337,6 +339,15 @@ export default function Index() {
   const [videoBrightness, setVideoBrightness] = useState(1); // 0.4 .. 1.6
   const [videoContrast, setVideoContrast] = useState(1);     // 0.4 .. 1.6
 
+  // edit + autosave
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [autoSavedAt, setAutoSavedAt] = useState<number | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // download resolution
+  const [dlRes, setDlRes] = useState<"Auto" | "1080" | "720" | "480" | "Original">("Auto");
+
   const applyQuickStyle = useCallback((qs: QuickStyle) => {
     setColor(qs.color);
     setBgEnabled(qs.bgEnabled);
@@ -362,6 +373,77 @@ export default function Index() {
       (player as any).muted = videoMuted;
     } catch {}
   }, [videoSpeed, videoMuted, videoUri, player]);
+
+  // Hydrate from autosave on mount
+  useEffect(() => {
+    (async () => {
+      const raw = await storage.getItem(AUTOSAVE_KEY, "");
+      if (raw && typeof raw === "string") {
+        try {
+          const d = JSON.parse(raw);
+          if (Array.isArray(d.cues)) setCues(d.cues);
+          if (typeof d.title === "string") setTitle(d.title);
+          if (d.style) {
+            if (d.style.color) setColor(d.style.color);
+            if (typeof d.style.bgEnabled === "boolean") setBgEnabled(d.style.bgEnabled);
+            if (d.style.bgA) setBgA(d.style.bgA);
+            if (d.style.bgB) setBgB(d.style.bgB);
+            if (typeof d.style.gradAngle === "number") setGradAngle(d.style.gradAngle);
+            if (d.style.font) setFont(d.style.font);
+            if (typeof d.style.fontSize === "number") setFontSize(d.style.fontSize);
+            if (typeof d.style.bold === "boolean") setBold(d.style.bold);
+            if (typeof d.style.italic === "boolean") setItalic(d.style.italic);
+            if (d.style.animation) setAnimation(d.style.animation);
+            if (d.style.effect) setEffect(d.style.effect);
+          }
+          if (d.dlRes) setDlRes(d.dlRes);
+        } catch {}
+      }
+      setHydrated(true);
+    })();
+  }, []);
+
+  // Debounced autosave
+  useEffect(() => {
+    if (!hydrated) return;
+    const handle = setTimeout(() => {
+      const payload = {
+        cues,
+        title,
+        style: { color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect },
+        dlRes,
+        savedAt: Date.now(),
+      };
+      storage.setItem(AUTOSAVE_KEY, JSON.stringify(payload)).then((ok) => {
+        if (ok) setAutoSavedAt(Date.now());
+      });
+    }, 500);
+    return () => clearTimeout(handle);
+  }, [hydrated, cues, title, color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect, dlRes]);
+
+  const updateCueText = useCallback((idx: number, text: string) => {
+    setCues((prev) => prev.map((c, i) => (i === idx ? { ...c, text } : c)));
+  }, []);
+
+  const insertCueAfter = useCallback((idx: number) => {
+    setCues((prev) => {
+      const c = prev[idx];
+      if (!c) return prev;
+      const newCue: Cue = {
+        index: prev.length + 1,
+        start: c.end,
+        end: c.end + 2,
+        text: "కొత్త పంక్తి",
+      };
+      const next = [...prev];
+      next.splice(idx + 1, 0, newCue);
+      return next.map((cu, i) => ({ ...cu, index: i + 1 }));
+    });
+  }, []);
+
+  const deleteCue = useCallback((idx: number) => {
+    setCues((prev) => prev.filter((_, i) => i !== idx).map((c, i) => ({ ...c, index: i + 1 })));
+  }, []);
 
   // Time polling
   useEffect(() => {
@@ -568,14 +650,22 @@ export default function Index() {
             <Text style={styles.headerSub}>తెలుగు subtitle studio</Text>
           </View>
         </View>
-        <Pressable
-          onPress={pickVideo}
-          style={({ pressed }) => [styles.headerCta, { opacity: pressed ? 0.8 : 1 }]}
-          testID="header-upload-btn"
-        >
-          <Ionicons name="cloud-upload-outline" size={16} color="#fff" />
-          <Text style={styles.headerCtaText}>Upload</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {autoSavedAt && (
+            <View style={styles.autoSaveBadge} testID="autosave-badge">
+              <Ionicons name="cloud-done-outline" size={11} color={T.success} />
+              <Text style={styles.autoSaveText}>Auto-saved</Text>
+            </View>
+          )}
+          <Pressable
+            onPress={pickVideo}
+            style={({ pressed }) => [styles.headerCta, { opacity: pressed ? 0.8 : 1 }]}
+            testID="header-upload-btn"
+          >
+            <Ionicons name="cloud-upload-outline" size={16} color="#fff" />
+            <Text style={styles.headerCtaText}>Upload</Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false}>
@@ -1102,11 +1192,26 @@ export default function Index() {
 
         {/* Export row */}
         <Text style={styles.sectionLabel}>Export</Text>
+        <View style={[styles.exportRow, { marginBottom: 8, flexWrap: "wrap" }]} testID="resolution-row">
+          {(["Auto", "1080", "720", "480", "Original"] as const).map((r) => (
+            <Pressable
+              key={r}
+              onPress={() => setDlRes(r)}
+              style={[styles.fitChip, dlRes === r && styles.fitChipActive]}
+              testID={`res-${r}`}
+            >
+              <Text style={[styles.fitChipText, dlRes === r && { color: "#fff" }]}>{r === "Auto" ? "Auto" : r === "Original" ? "Original" : `${r}p`}</Text>
+            </Pressable>
+          ))}
+        </View>
         <View style={styles.exportRow}>
           <Pressable
             style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
             disabled={cues.length === 0}
-            onPress={() => exportFile("subtitles.srt", cuesToSrt(cues), "application/x-subrip")}
+            onPress={() => {
+              const header = `; TeluguSync Pro — target resolution: ${dlRes === "Auto" ? "auto (match source)" : dlRes === "Original" ? "original" : dlRes + "p"}\n`;
+              exportFile("subtitles.srt", header + cuesToSrt(cues), "application/x-subrip");
+            }}
             testID="export-srt-btn"
           >
             <Text style={styles.exportText}>.SRT</Text>
@@ -1116,7 +1221,7 @@ export default function Index() {
               <Pressable
                 style={[styles.exportBtn, cues.length === 0 && { opacity: 0.5 }]}
                 disabled={cues.length === 0}
-                onPress={() => exportFile("lipsync_qa.json", JSON.stringify(qa, null, 2), "application/json")}
+                onPress={() => exportFile("lipsync_qa.json", JSON.stringify({ resolution: dlRes, qa }, null, 2), "application/json")}
                 testID="export-json-btn"
               >
                 <Text style={styles.exportText}>JSON</Text>
@@ -1176,20 +1281,83 @@ export default function Index() {
         {/* Cues list */}
         {cues.length > 0 && (
           <View style={styles.cuesList} testID="cues-list">
-            <Text style={styles.sectionLabel}>Cues ({cues.length})</Text>
-            {cues.map((c) => (
-              <Pressable
-                key={c.index}
-                onPress={() => { try { player.currentTime = c.start; } catch {} }}
-                style={[styles.cueRow, activeCue?.index === c.index && { borderColor: T.brand }]}
-                testID={`cue-row-${c.index}`}
-              >
-                <Text style={styles.cueTime}>
-                  {fmtTs(c.start).slice(3, 8)} → {fmtTs(c.end).slice(3, 8)}
-                </Text>
-                <Text style={styles.cueText}>{c.text}</Text>
-              </Pressable>
-            ))}
+            <Text style={styles.sectionLabel}>Cues ({cues.length})  ·  tap to edit</Text>
+            {cues.map((c, idx) => {
+              const isEditing = editingIdx === idx;
+              return (
+                <View
+                  key={c.index}
+                  style={[styles.cueRow, activeCue?.index === c.index && { borderColor: T.brand }]}
+                  testID={`cue-row-${c.index}`}
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Pressable onPress={() => { try { player.currentTime = c.start; } catch {} }}>
+                      <Text style={styles.cueTime}>
+                        {fmtTs(c.start).slice(3, 8)} → {fmtTs(c.end).slice(3, 8)}
+                      </Text>
+                    </Pressable>
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      {!isEditing && (
+                        <Pressable
+                          onPress={() => { setEditingIdx(idx); setEditDraft(c.text); }}
+                          style={styles.iconBtn}
+                          testID={`cue-edit-${c.index}`}
+                        >
+                          <Ionicons name="create-outline" size={14} color={T.text} />
+                        </Pressable>
+                      )}
+                      <Pressable
+                        onPress={() => insertCueAfter(idx)}
+                        style={styles.iconBtn}
+                        testID={`cue-add-${c.index}`}
+                      >
+                        <Ionicons name="add" size={14} color={T.text} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => { if (editingIdx === idx) setEditingIdx(null); deleteCue(idx); }}
+                        style={styles.iconBtn}
+                        testID={`cue-delete-${c.index}`}
+                      >
+                        <Ionicons name="trash-outline" size={14} color={T.err} />
+                      </Pressable>
+                    </View>
+                  </View>
+                  {isEditing ? (
+                    <View style={{ marginTop: 6 }}>
+                      <TextInput
+                        value={editDraft}
+                        onChangeText={setEditDraft}
+                        multiline
+                        autoFocus
+                        style={[styles.input, { fontSize: 14, minHeight: 60, fontFamily: ff(font) }]}
+                        testID={`cue-input-${c.index}`}
+                      />
+                      <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                        <Pressable
+                          style={styles.savePill}
+                          onPress={() => { updateCueText(idx, editDraft); setEditingIdx(null); }}
+                          testID={`cue-save-${c.index}`}
+                        >
+                          <Ionicons name="checkmark" size={14} color="#fff" />
+                          <Text style={styles.savePillText}>Save</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.cancelPill}
+                          onPress={() => setEditingIdx(null)}
+                          testID={`cue-cancel-${c.index}`}
+                        >
+                          <Text style={styles.cancelPillText}>Cancel</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <Pressable onPress={() => { setEditingIdx(idx); setEditDraft(c.text); }}>
+                      <Text style={styles.cueText}>{c.text}</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -1800,6 +1968,28 @@ const styles = StyleSheet.create({
   },
   cueTime: { color: T.mute, fontSize: 10, fontVariant: ["tabular-nums"], marginBottom: 4 },
   cueText: { color: T.text, fontSize: 14 },
+
+  iconBtn: {
+    width: 28, height: 28, borderRadius: 6, backgroundColor: T.surf2,
+    alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: T.border,
+  },
+  savePill: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: T.brand,
+  },
+  savePillText: { color: "#fff", fontSize: 11, fontWeight: "800" },
+  cancelPill: {
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: T.surf2,
+    borderWidth: 1, borderColor: T.border,
+  },
+  cancelPillText: { color: T.text, fontSize: 11, fontWeight: "600" },
+
+  autoSaveBadge: {
+    flexDirection: "row", alignItems: "center", gap: 4,
+    backgroundColor: "#0F2A1A", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999,
+    borderWidth: 1, borderColor: T.success,
+  },
+  autoSaveText: { color: T.success, fontSize: 10, fontWeight: "700" },
 
   shareRow: { paddingHorizontal: 12, flexDirection: "row", gap: 8 },
   shareBtn: {
