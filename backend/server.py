@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, Field
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage, FileContentWithMimeType
+from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
 
 
 ROOT_DIR = Path(__file__).parent
@@ -131,6 +132,104 @@ def parse_srt(text: str) -> List[Cue]:
     return cues
 
 
+async def _extract_audio(src_path: Path, out_path: Path) -> None:
+    """Extract a compressed mono mp3 (16k mono 64k) from video for Whisper. Keeps under 25 MB for ~50 min."""
+    cmd = [
+        "ffmpeg", "-y", "-i", str(src_path),
+        "-vn", "-ac", "1", "-ar", "16000", "-b:a", "64k",
+        str(out_path),
+    ]
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    _stdout, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg audio extract failed: {(stderr or b'').decode(errors='ignore')[-800:]}")
+
+
+async def _translate_segments_to_telugu(segments: List[dict]) -> List[str]:
+    """Batch-translate a list of segment texts to Telugu in a single Gemini call."""
+    if not segments:
+        return []
+    # Build a numbered input
+    numbered = "\n".join(f"{i+1}. {s['text'].strip()}" for i, s in enumerate(segments))
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"translate-{uuid.uuid4()}",
+        system_message=(
+            "You are an expert subtitle translator. "
+            "Translate each numbered line into natural, concise Telugu (తెలుగు Unicode). "
+            "Preserve meaning, tone, and punctuation. Keep each line short enough for a subtitle. "
+            "If the input is already in Telugu, return it unchanged."
+        ),
+    ).with_model("gemini", "gemini-2.5-flash")
+    prompt = (
+        f"Translate these {len(segments)} subtitle lines to Telugu. "
+        "Return ONLY a JSON array of strings in the same order, no extra prose. "
+        'Example: ["నమస్కారం", "ఎలా ఉన్నావు?"].\n\n'
+        f"Input:\n{numbered}"
+    )
+    resp = await chat.send_message(UserMessage(text=prompt))
+    m = re.search(r"\[[\s\S]*\]", resp or "")
+    if not m:
+        return [s["text"].strip() for s in segments]
+    try:
+        arr = json.loads(m.group(0))
+        if isinstance(arr, list) and len(arr) == len(segments):
+            return [str(x).strip() for x in arr]
+    except Exception:
+        pass
+    return [s["text"].strip() for s in segments]
+
+
+def _split_long_segments(segs: List[dict], max_dur: float = 4.5, max_chars: int = 90) -> List[dict]:
+    """Split segments at sentence boundaries (./!/?) and then by length so each cue is lip-sync friendly."""
+    out: List[dict] = []
+    for s in segs:
+        text = (s.get("text") or "").strip()
+        start = float(s.get("start", 0))
+        end = float(s.get("end", start))
+        dur = max(0.001, end - start)
+
+        # First pass: split on sentence boundaries if there are multiple sentences
+        # Keep the delimiter attached to the preceding chunk
+        sentences = re.split(r"(?<=[.!?。])\s+", text)
+        sentences = [s for s in (x.strip() for x in sentences) if s]
+
+        if len(sentences) > 1:
+            # Distribute duration proportionally by character length
+            total_len = sum(len(x) for x in sentences) or 1
+            cursor = start
+            for sent in sentences:
+                sd = dur * (len(sent) / total_len)
+                seg_chunk = {"start": round(cursor, 3), "end": round(cursor + sd, 3), "text": sent}
+                cursor += sd
+                # Recursively split if still too long
+                if (seg_chunk["end"] - seg_chunk["start"]) > max_dur or len(sent) > max_chars:
+                    out.extend(_split_long_segments([seg_chunk], max_dur, max_chars))
+                else:
+                    out.append(seg_chunk)
+            continue
+
+        # Single sentence — split by length if needed
+        if dur <= max_dur and len(text) <= max_chars:
+            out.append({"start": start, "end": end, "text": text})
+            continue
+        words = text.split()
+        if not words:
+            out.append({"start": start, "end": end, "text": text})
+            continue
+        n_chunks = max(2, int((dur / max_dur) + 0.5))
+        per = max(1, len(words) // n_chunks)
+        chunks = [" ".join(words[i:i + per]) for i in range(0, len(words), per)]
+        slice_dur = dur / max(1, len(chunks))
+        for i, ch in enumerate(chunks):
+            out.append({
+                "start": round(start + i * slice_dur, 3),
+                "end": round(start + (i + 1) * slice_dur, 3),
+                "text": ch,
+            })
+    return out
+
+
 # ---------- Routes ----------
 @api_router.get("/")
 async def root():
@@ -151,56 +250,90 @@ async def generate_subtitles(file: UploadFile = File(...)):
     with open(path, "wb") as f:
         f.write(contents)
 
-    mime = file.content_type or "video/mp4"
+    audio_path = UPLOAD_DIR / f"{video_id}.mp3"
+    cues: List[Cue] = []
 
-    chat = LlmChat(
-        api_key=EMERGENT_LLM_KEY,
-        session_id=f"tg-{video_id}",
-        system_message=(
-            "You are an expert Telugu subtitle generator. "
-            "Watch the video and produce highly accurate, lip-synced Telugu (తెలుగు) subtitles. "
-            "Translate spoken content (any language) to natural Telugu. "
-            "Keep each cue under 7 words and 3 seconds when possible."
-        ),
-    ).with_model("gemini", "gemini-2.5-pro")
-
-    video_file = FileContentWithMimeType(file_path=str(path), mime_type=mime)
-    prompt = (
-        "Generate subtitles for this video in Telugu (తెలుగు) script only. "
-        "Output STRICTLY as SRT format with sequential numbers and timestamps "
-        "HH:MM:SS,mmm --> HH:MM:SS,mmm. Use Telugu Unicode for the text body. "
-        "Do not include any English transliteration or commentary. "
-        "Start directly with cue 1. Example:\n"
-        "1\n00:00:00,000 --> 00:00:02,500\nనమస్కారం\n\n"
-    )
-
+    # Stage 1: Whisper-1 with verbose_json for word-accurate timestamps
     try:
-        response = await chat.send_message(
-            UserMessage(text=prompt, file_contents=[video_file])
-        )
-    except Exception as e:
-        logging.exception("Gemini call failed")
-        raise HTTPException(status_code=502, detail=f"Subtitle generation failed: {e}")
+        await _extract_audio(path, audio_path)
+        stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+        with open(str(audio_path), "rb") as af:
+            try:
+                resp = await stt.transcribe(
+                    file=af,
+                    model="whisper-1",
+                    response_format="verbose_json",
+                    timestamp_granularities=["segment"],
+                )
+            except Exception:
+                af.seek(0)
+                resp = await stt.transcribe(
+                    file=af,
+                    model="whisper-1",
+                    response_format="verbose_json",
+                )
 
-    cues = parse_srt(response or "")
+        # litellm returns dict-like response
+        segments = []
+        if isinstance(resp, dict):
+            segments = resp.get("segments") or []
+        else:
+            # ModelResponse-style
+            segments = getattr(resp, "segments", None) or []
+            if not segments and hasattr(resp, "model_dump"):
+                segments = (resp.model_dump() or {}).get("segments") or []
+
+        # Normalise segments and split long ones
+        norm = []
+        for s in segments:
+            if isinstance(s, dict):
+                norm.append({
+                    "start": float(s.get("start", 0)),
+                    "end": float(s.get("end", 0)),
+                    "text": str(s.get("text", "")),
+                })
+        norm = _split_long_segments(norm)
+
+        if norm:
+            # Stage 2: translate everything to Telugu in one Gemini call
+            telugu_texts = await _translate_segments_to_telugu(norm)
+            for i, (seg, te) in enumerate(zip(norm, telugu_texts)):
+                if not te.strip():
+                    continue
+                cues.append(Cue(index=i + 1, start=seg["start"], end=seg["end"], text=te.strip()))
+    except Exception as e:
+        logging.warning("Whisper pipeline failed, falling back to Gemini direct: %s", e)
+
+    # Fallback to Gemini direct multimodal if Whisper produced nothing
     if not cues:
-        # Try a fallback prompt for JSON output
         try:
-            chat2 = LlmChat(
+            mime = file.content_type or "video/mp4"
+            chat = LlmChat(
                 api_key=EMERGENT_LLM_KEY,
-                session_id=f"tg2-{video_id}",
-                system_message="Output JSON cues only.",
-            ).with_model("gemini", "gemini-2.5-pro")
-            response2 = await chat2.send_message(UserMessage(
-                text=(
-                    "Generate Telugu subtitles for this video. "
-                    'Return ONLY a JSON array like [{"start":0.0,"end":2.5,"text":"నమస్కారం"}].'
+                session_id=f"tg-{video_id}",
+                system_message=(
+                    "You are an expert Telugu subtitle generator. "
+                    "Watch the video and produce highly accurate, lip-synced Telugu (తెలుగు) subtitles."
                 ),
-                file_contents=[video_file],
-            ))
-            cues = parse_srt(response2 or "")
-        except Exception:
-            pass
+            ).with_model("gemini", "gemini-2.5-pro")
+            video_file = FileContentWithMimeType(file_path=str(path), mime_type=mime)
+            prompt = (
+                "Generate subtitles for this video in Telugu (తెలుగు) script only. "
+                "Output STRICTLY as SRT with HH:MM:SS,mmm timestamps. "
+                "Keep cues under 4 seconds. Start with cue 1."
+            )
+            response = await chat.send_message(UserMessage(text=prompt, file_contents=[video_file]))
+            cues = parse_srt(response or "")
+        except Exception as e:
+            logging.exception("Gemini fallback failed")
+            raise HTTPException(status_code=502, detail=f"Subtitle generation failed: {e}")
+
+    # Cleanup audio file
+    try:
+        if audio_path.exists():
+            audio_path.unlink()
+    except Exception:
+        pass
 
     video_url = f"/api/uploads/{path.name}"
     return GenerateResponse(video_id=video_id, video_url=video_url, cues=cues)

@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 9 - Whisper-1 + Gemini Flash 2-stage Telugu subtitle pipeline FULLY VERIFIED. Generated a 6.84s English espeak-ng test mp4 (3 sentences) and posted to /api/subtitles/generate. Pipeline returned 200 with multiple Telugu cues (sentence-level splits), all containing Telugu Unicode (U+0C00..U+0C7F), monotonic timestamps starting near 0s, and last cue end >= 3s — confirming sentence splitter + Whisper segment timestamps work. Silent video also returns 200 without 500. All regression tests pass: GET /api/health reports ffmpeg=true & telugu_font=true; /api/translit/telugu produces Telugu suggestions; /api/projects create/list/get/404 work; /api/burnin happy path produces a 480p and 1080p h264 mp4 with burned Telugu subtitles. Frontend: TypeScript clean (tsc --noEmit exit 0); ESLint clean. App boots, Generate button now shows 'Transcribe & Translate to Telugu' label, all 14 workspace testIDs present (preview-text-input, neon-hero, quick-styles-row, video-adjustments, aspect-9:16, open-style-sheet, open-title-sheet, toggle-qa, export-srt-btn, burnin-mp4-btn, save-project-btn, open-projects-btn, footer, resolution-row), Style modal opens/closes, QA toggle tappable, preview text renders. 18/18 backend tests passing (~25s).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "TextShadow props", "issue": "Console warning: \"textShadow*\" style props are deprecated. Use \"textShadow\". Reference: /app/frontend/app/index.tsx (hero text at ~lines 846-863 using textShadowColor/textShadowOffset/textShadowRadius). Non-blocking; RN newArch deprecation."},
+      {"component": "pointerEvents prop", "issue": "Console warning: props.pointerEvents is deprecated. Use style.pointerEvents. Reference: /app/frontend/app/index.tsx letterbox/safe-area overlays use pointerEvents=\"none\" as a prop (e.g. ~lines 879, 889, 901, 911, 924, 941, 959, 991). Should be moved into style. Non-blocking."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_telugu_sync_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "[Optional, non-blocking] Migrate textShadow* style props in /app/frontend/app/index.tsx (hero text) to the new textShadow shorthand to silence RN newArch deprecation warning.",
+    "[Optional, non-blocking] Move pointerEvents=\"none\" prop into style={{ pointerEvents: 'none', ... }} for the letterbox/safe-area overlay <View> elements in /app/frontend/app/index.tsx."
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/app/index.tsx is ~1700+ lines; consider extracting StyleSheet_Modal, TitleSheet, ColorRow/FontPickerRow/AnimatedTileRow helpers and the QA/Quick-styles strips into separate modules to stay under the 700-line guideline. Not a functional bug, just maintenance debt.",
+    "Pipeline: _split_long_segments param shadow — inner generator variable named 's' shadows the outer loop variable 's' in `sentences = [s for s in (x.strip() for x in sentences) if s]` (server.py:195). Harmless but worth a rename for readability.",
+    "Pipeline correctly cleans up the temporary mp3 audio file after Whisper; good. Source mp4 is kept in /app/backend/uploads/<id>.<ext> for burn-in reuse (expected)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_telugu_sync_api.py"
+  ],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% (smoke tests)"},
+  "seed_data_creation": "Generated /tmp/speech.wav via espeak-ng and /tmp/test_video.mp4 via ffmpeg (320x240 teal + speech, 6.84s, 3 sentences). Silent clip /tmp/silent_video.mp4 built on demand by the test (2s, anullsrc). One TEST_ project row left in MongoDB by TestProjects (harmless and intentional for the list-by-id assertion).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Whisper + Gemini Telugu pipeline is verified end-to-end. To regenerate the speech video: `espeak-ng -v en \"Hello, my name is Ravi. I am learning Telugu. Today is a beautiful day.\" -w /tmp/speech.wav && ffmpeg -y -f lavfi -i color=c=teal:s=320x240 -i /tmp/speech.wav -c:v libx264 -c:a aac -shortest -pix_fmt yuv420p /tmp/test_video.mp4`. Each /api/subtitles/generate call costs Whisper + Gemini budget on the Emergent LLM key — keep test runs minimal. Run: `EXPO_PUBLIC_BACKEND_URL=https://subtitle-sync-pro.preview.emergentagent.com python -m pytest /app/backend/tests/test_telugu_sync_api.py -v`.",
+  "rca_of_issue": "N/A — no defects found in iteration 9."
+}

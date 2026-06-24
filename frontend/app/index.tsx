@@ -1108,7 +1108,7 @@ export default function Index() {
             ) : (
               <>
                 <MaterialCommunityIcons name="auto-fix" size={18} color="#fff" />
-                <Text style={styles.primaryBtnText}>Generate Telugu Subtitles</Text>
+                <Text style={styles.primaryBtnText}>Transcribe & Translate to Telugu</Text>
               </>
             )}
           </Pressable>

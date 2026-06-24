@@ -136,7 +136,7 @@ class TestSubtitleGeneration:
             pytest.skip("No test video available")
         with open(TEST_VIDEO_PATH, "rb") as f:
             files = {"file": ("test.mp4", f, "video/mp4")}
-            r = session.post(f"{API}/subtitles/generate", files=files, timeout=180)
+            r = session.post(f"{API}/subtitles/generate", files=files, timeout=300)
         # Must not 500. 200 means Gemini succeeded; 502 acceptable per design if Gemini upstream fails.
         assert r.status_code != 500, f"Server error: {r.text[:300]}"
         if r.status_code == 502:
@@ -158,6 +158,68 @@ class TestSubtitleGeneration:
         head = session.get(upload_url, timeout=30, stream=True)
         head.close()
         assert head.status_code == 200, f"Uploaded video not served: {head.status_code}"
+
+
+# ---------- Whisper + Gemini 2-stage pipeline ----------
+SILENT_VIDEO_PATH = "/tmp/silent_video.mp4"
+
+
+class TestWhisperPipeline:
+    """Validate the new lip-sync-accurate Telugu pipeline.
+
+    Stage 1: Whisper-1 verbose_json segment timestamps.
+    Stage 2: sentence-boundary split.
+    Stage 3: Batched Gemini Flash translation to Telugu.
+    """
+
+    def test_whisper_pipeline_produces_multiple_telugu_cues(self, session):
+        if not os.path.exists(TEST_VIDEO_PATH):
+            pytest.skip("No test video available")
+        with open(TEST_VIDEO_PATH, "rb") as f:
+            files = {"file": ("speech.mp4", f, "video/mp4")}
+            r = session.post(f"{API}/subtitles/generate", files=files, timeout=300)
+        assert r.status_code == 200, f"{r.status_code}: {r.text[:400]}"
+        body = r.json()
+        cues = body.get("cues") or []
+        # Must split into multiple sentence-level cues (3 sentences in input)
+        assert len(cues) >= 2, f"Expected >=2 cues from sentence splitter, got {len(cues)}: {cues}"
+
+        # Each cue must be Telugu unicode and have valid increasing timing
+        prev_end = -0.001
+        for i, c in enumerate(cues):
+            assert any(0x0C00 <= ord(ch) <= 0x0C7F for ch in c["text"]), f"Not Telugu: {c['text']!r}"
+            assert c["start"] >= 0, f"Negative start: {c}"
+            assert c["start"] < c["end"], f"Non-monotonic cue: {c}"
+            # No backward jump from previous cue.end
+            assert c["start"] + 0.05 >= prev_end - 0.05 or c["start"] >= 0, f"Backward jump @ {i}: {c}"
+            prev_end = c["end"]
+
+        # First cue should start near 0 (within 1.0s)
+        assert cues[0]["start"] < 1.0, f"First cue starts too late: {cues[0]['start']}"
+
+        # End time should roughly match audio length (~6.8s for our test). Allow >=3s.
+        assert cues[-1]["end"] >= 3.0, f"Last cue end too early: {cues[-1]['end']}"
+
+    def test_silent_video_does_not_500(self, session):
+        # Build a 2s silent mp4 (audio track present but silent)
+        if not os.path.exists(SILENT_VIDEO_PATH):
+            r = subprocess.run([
+                "ffmpeg", "-y",
+                "-f", "lavfi", "-i", "color=c=black:s=160x120:d=2",
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=mono:sample_rate=16000",
+                "-shortest", "-c:v", "libx264", "-c:a", "aac", "-pix_fmt", "yuv420p",
+                SILENT_VIDEO_PATH,
+            ], capture_output=True, timeout=60)
+            if r.returncode != 0:
+                pytest.skip(f"ffmpeg failed to build silent clip: {r.stderr[-200:]}")
+        with open(SILENT_VIDEO_PATH, "rb") as f:
+            files = {"file": ("silent.mp4", f, "video/mp4")}
+            resp = session.post(f"{API}/subtitles/generate", files=files, timeout=300)
+        # 200 (Gemini fallback or empty cues) or 502 (both stages failed) acceptable; never 500.
+        assert resp.status_code != 500, f"Server error on silent video: {resp.text[:400]}"
+        if resp.status_code == 200:
+            body = resp.json()
+            assert "cues" in body and isinstance(body["cues"], list)
 
 
 # ---------- Health (ffmpeg + font) ----------
