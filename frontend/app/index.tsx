@@ -275,7 +275,7 @@ function qaToCsv(qa: QAEntry[]): string {
   return [header, ...rows].join("\n");
 }
 
-const SAMPLE_CUE: Cue = { index: 1, start: 0, end: 3, text: "నమస్కారం, తెలుగు ఉపశీర్షికలు" };
+const SAMPLE_TIME = { start: 0, end: 3 };
 
 export default function Index() {
   useSafeAreaInsets();
@@ -345,6 +345,9 @@ export default function Index() {
   const [autoSavedAt, setAutoSavedAt] = useState<number | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
+  // user-editable preview text (replaces hardcoded sample)
+  const [previewText, setPreviewText] = useState("");
+
   // download resolution
   const [dlRes, setDlRes] = useState<"Auto" | "1080" | "720" | "480" | "Original">("Auto");
 
@@ -397,6 +400,7 @@ export default function Index() {
             if (d.style.effect) setEffect(d.style.effect);
           }
           if (d.dlRes) setDlRes(d.dlRes);
+          if (typeof d.previewText === "string") setPreviewText(d.previewText);
         } catch {}
       }
       setHydrated(true);
@@ -412,6 +416,7 @@ export default function Index() {
         title,
         style: { color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect },
         dlRes,
+        previewText,
         savedAt: Date.now(),
       };
       storage.setItem(AUTOSAVE_KEY, JSON.stringify(payload)).then((ok) => {
@@ -419,7 +424,7 @@ export default function Index() {
       });
     }, 500);
     return () => clearTimeout(handle);
-  }, [hydrated, cues, title, color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect, dlRes]);
+  }, [hydrated, cues, title, color, bgEnabled, bgA, bgB, gradAngle, font, fontSize, bold, italic, animation, effect, dlRes, previewText]);
 
   const updateCueText = useCallback((idx: number, text: string) => {
     setCues((prev) => prev.map((c, i) => (i === idx ? { ...c, text } : c)));
@@ -463,7 +468,9 @@ export default function Index() {
     return cues.find((c) => t >= c.start && t <= c.end) || null;
   }, [cues, t]);
 
-  const previewCue = activeCue || SAMPLE_CUE;
+  const previewCue: Cue = activeCue
+    ? activeCue
+    : { index: 0, start: SAMPLE_TIME.start, end: SAMPLE_TIME.end, text: previewText };
 
   const pickVideo = useCallback(async () => {
     try {
@@ -853,7 +860,7 @@ export default function Index() {
           )}
 
           {/* Subtitle cue */}
-          {safeArea && (
+          {safeArea && !!previewCue.text && (
             <View
               pointerEvents="none"
               style={{
@@ -984,6 +991,32 @@ export default function Index() {
         {!!genError && (
           <View style={styles.errorBox} testID="gen-error">
             <Text style={styles.errorText}>{genError}</Text>
+          </View>
+        )}
+
+        {/* Preview text — user types their own (only used when no real cues are active) */}
+        {!activeCue && (
+          <View style={styles.previewTextCard} testID="preview-text-card">
+            <Text style={styles.previewTextLabel}>Preview text (తెలుగు)</Text>
+            <TextInput
+              value={previewText}
+              onChangeText={setPreviewText}
+              placeholder="Type any Telugu / English text to preview your style…"
+              placeholderTextColor={T.mute}
+              style={[styles.input, { fontSize: 14, fontFamily: ff(font) }]}
+              testID="preview-text-input"
+              multiline
+            />
+            {!!previewText && (
+              <Pressable
+                onPress={() => setPreviewText("")}
+                style={styles.clearPreviewBtn}
+                testID="clear-preview-text"
+              >
+                <Ionicons name="close-circle" size={14} color={T.mute} />
+                <Text style={styles.clearPreviewText}>Clear preview</Text>
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -1898,6 +1931,17 @@ const styles = StyleSheet.create({
 
   errorBox: { backgroundColor: "#3F0F0F", borderColor: T.err, borderWidth: 1, marginHorizontal: 12, marginTop: 8, padding: 10, borderRadius: 8 },
   errorText: { color: T.err, fontSize: 12 },
+
+  previewTextCard: {
+    marginHorizontal: 12, marginTop: 10, padding: 10, borderRadius: 10,
+    backgroundColor: T.surf, borderWidth: 1, borderColor: T.border,
+  },
+  previewTextLabel: { color: T.mute, fontSize: 10, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 },
+  clearPreviewBtn: {
+    marginTop: 6, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4,
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6,
+  },
+  clearPreviewText: { color: T.mute, fontSize: 11 },
 
   sectionLabel: { color: T.mute, fontSize: 11, paddingHorizontal: 16, marginTop: 18, marginBottom: 8, letterSpacing: 1, textTransform: "uppercase" },
 
